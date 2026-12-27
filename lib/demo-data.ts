@@ -1,5 +1,6 @@
 import type { ServiceId } from "@/lib/constants";
 import { getDateOffset } from "@/lib/utils";
+import type { ScryerTitle } from "@/services/scryer-api";
 
 // Local day, not toISOString()'s UTC day — date-only demo dates flow through
 // releaseDateKey verbatim and must land on the viewer's calendar day.
@@ -4360,6 +4361,52 @@ const DEMO_ADGUARD_REWRITES = [
   { domain: "internal.dev.lan", answer: "workstation.dev.lan", enabled: true },
 ];
 
+// Made-up titles. [name, year, monitored, status, GB on disk, episodes on disk, expected]
+type DemoScryerRow = [string, number, boolean, string, number, number?, number?];
+
+function demoScryerTitles(prefix: string, rows: DemoScryerRow[]): ScryerTitle[] {
+  return rows.map(([name, year, monitored, contentStatus, gb, onDisk, expected], i) => ({
+    id: `${prefix}-${i + 1}`,
+    name,
+    sortTitle: name.replace(/^The /, "").toLowerCase(),
+    year,
+    createdAt: new Date(Date.UTC(2026, 10, 20 - i * 3)).toISOString(),
+    monitored,
+    contentStatus,
+    posterUrl: null,
+    sizeBytes: gb ? gb * 1024 ** 3 : null,
+    episodesOnDisk: onDisk ?? null,
+    episodesExpected: expected ?? null,
+  }));
+}
+
+const DEMO_SCRYER_TITLES: Record<string, ScryerTitle[]> = {
+  MOVIE: demoScryerTitles("demo-movie", [
+    ["The Paper Lighthouse", 2025, true, "Released", 14],
+    ["Cold Harbor Run", 2024, true, "Released", 0],
+    ["Marigold Station", 2026, true, "In Cinemas", 0],
+    ["A Field of Static", 2023, false, "Released", 8],
+    ["Night Ferry to Vell", 2022, true, "Released", 22],
+    ["The Quiet Cartographer", 2021, false, "Released", 0],
+  ]),
+  SERIES: demoScryerTitles("demo-series", [
+    ["Lantern County", 2024, true, "Continuing", 31, 14, 16],
+    ["The Ninth Platform", 2021, true, "Ended", 58, 30, 30],
+    ["Saltwater Office", 2025, true, "Continuing", 9, 8, 8],
+    ["Orchard Protocol", 2019, false, "Ended", 0, 0, 0],
+    ["Grey Mile", 2023, true, "Continuing", 0, 0, 10],
+    ["Tidewater Court", 2018, false, "Ended", 44, 20, 26],
+  ]),
+  ANIME: demoScryerTitles("demo-anime", [
+    ["Skyward Courier Mina", 2025, true, "Continuing", 12, 10, 12],
+    ["Iron Petal Academy", 2022, true, "Ended", 27, 24, 24],
+    ["The Clockwork Shrine", 2020, false, "Ended", 15, 13, 13],
+    ["Comet Noodle Stand", 2026, true, "Continuing", 0, 0, 3],
+    ["Hollow Star Voyage", 2017, true, "Ended", 39, 40, 51],
+    ["Little Weather Spirits", 2024, false, "Ended", 0, 0, 0],
+  ]),
+};
+
 export function getDemoResponse(
   serviceId: ServiceId,
   path: string,
@@ -4945,6 +4992,30 @@ export function getDemoResponse(
         }
       }
       return undefined;
+    }
+    case "scryer": {
+      // GraphQL like unRAID, but matched on the exact operation name.
+      const request = body
+        ? (JSON.parse(body) as { query: string; variables?: { facet?: string } })
+        : { query: "" };
+      switch (/^\s*(?:query|mutation)\s+(\w+)/.exec(request.query)?.[1]) {
+        case "ScryerFacets":
+          return { data: { instanceFeatures: { viewableFacets: ["MOVIE", "SERIES", "ANIME"] } } };
+        case "ScryerLibrary":
+          return {
+            data: {
+              titles: {
+                hasMore: false,
+                items: DEMO_SCRYER_TITLES[request.variables?.facet ?? ""] ?? [],
+              },
+            },
+          };
+        case "ScryerAutoSearch":
+          return { data: { triggerAcquisitionSearch: { id: "demo-job", total: 1 } } };
+        // The other mutations' replies are not read.
+        default:
+          return { data: {} };
+      }
     }
     case "autobrr": {
       // Mutations first, so they can't fall through to a read route: the

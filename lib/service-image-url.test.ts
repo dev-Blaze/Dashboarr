@@ -1,4 +1,4 @@
-import { isHttpUrl, toApiMediaCoverPath } from "./service-image-url";
+import { isHttpUrl, scryerImageUrl, toApiMediaCoverPath } from "./service-image-url";
 
 describe("isHttpUrl", () => {
   it("accepts absolute http(s) URLs", () => {
@@ -12,6 +12,34 @@ describe("isHttpUrl", () => {
     expect(isHttpUrl("")).toBe(false);
     expect(isHttpUrl(undefined)).toBe(false);
     expect(isHttpUrl(null)).toBe(false);
+  });
+});
+
+describe("scryerImageUrl", () => {
+  const path = "/images/media/abc/w250";
+
+  it("appends a root-relative path, with no query string", () => {
+    expect(scryerImageUrl("http://scryer.local:8080/", path)).toBe(
+      "http://scryer.local:8080/images/media/abc/w250",
+    );
+  });
+
+  it("does not repeat a base path the server already included", () => {
+    expect(scryerImageUrl("https://host.test/scryer/", `/scryer${path}`)).toBe(
+      "https://host.test/scryer/images/media/abc/w250",
+    );
+  });
+
+  it("keeps a reverse-proxy prefix the server does not know about", () => {
+    expect(scryerImageUrl("https://host.test/proxy", path)).toBe(
+      "https://host.test/proxy/images/media/abc/w250",
+    );
+  });
+
+  it("passes absolute URLs through", () => {
+    expect(scryerImageUrl("http://scryer.local", "https://img.test/a.jpg")).toBe(
+      "https://img.test/a.jpg",
+    );
   });
 });
 

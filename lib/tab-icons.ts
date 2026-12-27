@@ -46,6 +46,7 @@ export const DEFAULT_TAB_ICON_NAMES: Record<TabRouteId, DashboardIconName> = {
   // Gauge rather than Cpu/Server (Glances/unraid already own those) — also
   // echoes Beszel's own speedometer-style branding.
   beszel: "Gauge",
+  scryer: "Clapperboard",
 };
 
 // Resolve the icon component for a tab, honoring a per-workspace override

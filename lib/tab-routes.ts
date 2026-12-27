@@ -32,6 +32,7 @@ export const PICKABLE_SERVICE_TABS = [
   "maintainerr",
   "adguard",
   "beszel",
+  "scryer",
 ] as const;
 export type PickableServiceTab = (typeof PICKABLE_SERVICE_TABS)[number];
 
@@ -79,6 +80,7 @@ const SERVICE_TO_TAB: Partial<Record<ServiceId, PickableServiceTab>> = {
   maintainerr: "maintainerr",
   adguard: "adguard",
   beszel: "beszel",
+  scryer: "scryer",
 };
 
 // Inverse — the service kind(s) that back each tab. Used to decide pickability
@@ -119,6 +121,7 @@ const TAB_TO_SERVICES: Partial<Record<PickableServiceTab, ServiceId[]>> = {
   maintainerr: ["maintainerr"],
   adguard: ["adguard"],
   beszel: ["beszel"],
+  scryer: ["scryer"],
 };
 
 export function tabForServiceId(id: ServiceId): PickableServiceTab | null {
@@ -276,6 +279,7 @@ export const TAB_LABELS: Record<AnyTabRouteId, string> = {
   maintainerr: "Maintainerr",
   adguard: "AdGuard Home",
   beszel: "Beszel",
+  scryer: "Scryer",
   settings: "Settings",
 };
 

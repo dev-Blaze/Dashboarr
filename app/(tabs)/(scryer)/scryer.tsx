@@ -1,0 +1,237 @@
+import { useState } from "react";
+import { RefreshControl, Text } from "react-native";
+import { Clapperboard, Eye, EyeOff, Search } from "lucide-react-native";
+import { CachedDataBanner } from "@/components/common/cached-data-banner";
+import { FilterSortSheet } from "@/components/common/filter-sort-sheet";
+import { FilterTokenRow } from "@/components/common/filter-token-row";
+import { ArrLibraryListRow } from "@/components/common/arr-library-list-row";
+import { LibrarySearchField } from "@/components/common/library-search-field";
+import { librarySortIcon } from "@/components/common/library-sort-icon";
+import { LibraryToolbar } from "@/components/common/library-toolbar";
+import {
+  MonitoredLibraryGrid,
+  MONITOR_FILTER_OPTIONS,
+  type MonitorFilter,
+} from "@/components/common/monitored-library-grid";
+import { usePullToRefresh } from "@/components/common/pull-to-refresh";
+import { ScreenWrapper, useScreenBottomPadding } from "@/components/common/screen-wrapper";
+import { WorkspaceServiceGuard } from "@/components/common/workspace-service-guard";
+import { ActionSheet, type ActionSheetAction } from "@/components/ui/action-sheet";
+import { Icon } from "@/components/ui/icon";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { useAppTheme } from "@/hooks/use-app-theme";
+import { useInstanceTarget } from "@/hooks/use-instance-target";
+import { useLibrarySearch } from "@/hooks/use-library-search";
+import { useLibrarySearchFilter } from "@/hooks/use-library-search-filter";
+import { useLibraryView } from "@/hooks/use-library-view";
+import { useModalFlow } from "@/hooks/use-modal-flow";
+import {
+  useScryerAutoSearch,
+  useScryerFacets,
+  useScryerLibrary,
+  useScryerMonitor,
+} from "@/hooks/use-scryer";
+import { useUiScale } from "@/hooks/use-ui-scale";
+import { mediumHaptic } from "@/lib/haptics";
+import { choiceToken, filterTokens } from "@/lib/library-filter-tokens";
+import {
+  compareScryer,
+  scryerFacetOptions,
+  scryerFooter,
+  scryerIsMissing,
+  scryerPosterStatus,
+  type ScryerItem,
+} from "@/lib/scryer-normalize";
+import { SCRYER_LIBRARY_LIMIT, type ScryerFacet } from "@/services/scryer-api";
+import { useSortStore, type ScryerSortKey } from "@/store/sort-store";
+
+const SORT_OPTIONS: { key: ScryerSortKey; label: string }[] = [
+  { key: "added-desc", label: "Added: Newest First" },
+  { key: "added-asc", label: "Added: Oldest First" },
+  { key: "title-asc", label: "Title: A → Z" },
+  { key: "title-desc", label: "Title: Z → A" },
+  { key: "year-desc", label: "Year: Newest First" },
+  { key: "year-asc", label: "Year: Oldest First" },
+  { key: "size-desc", label: "Size: Largest First" },
+  { key: "size-asc", label: "Size: Smallest First" },
+];
+
+export default function ScryerScreen() {
+  return (
+    <WorkspaceServiceGuard kinds={["scryer"]}>
+      <ScryerContent />
+    </WorkspaceServiceGuard>
+  );
+}
+
+function ScryerContent() {
+  const [selected, setFacet] = useState<ScryerFacet>("MOVIE");
+  const [monitorFilter, setMonitorFilter] = useState<MonitorFilter>("monitored");
+  const [filterSortOpen, setFilterSortOpen] = useState(false);
+  const sort = useSortStore((s) => s.scryer);
+  const setSort = useSortStore((s) => s.setScryer);
+  const search = useLibrarySearch();
+  const view = useLibraryView("scryer", "poster");
+  const theme = useAppTheme();
+  const uiScale = useUiScale();
+  const bottomPadding = useScreenBottomPadding();
+  const { instanceId } = useInstanceTarget("scryer");
+  const { refreshing, onRefresh } = usePullToRefresh(
+    ["titles", "facets"].map((k) => ["scryer", instanceId, k]),
+  );
+
+  const { data: viewable } = useScryerFacets();
+  const facets = scryerFacetOptions(viewable);
+  const facet = facets.some((f) => f.value === selected)
+    ? selected
+    : (facets[0]?.value ?? selected);
+  const noun = scryerFacetOptions().find((f) => f.value === facet)!.label.toLowerCase();
+
+  const { data, isLoading, error } = useScryerLibrary(facet);
+  const searchFilter = useLibrarySearchFilter(data?.items, search.applied);
+  const monitor = useScryerMonitor();
+  const autoSearch = useScryerAutoSearch();
+
+  const flow = useModalFlow<{ actions: ScryerItem }>();
+  const target = flow.payload("actions");
+  const actions: ActionSheetAction[] = target
+    ? [
+        {
+          label: "Automatic Search",
+          icon: <Icon icon={Search} size={18} color="#a1a1aa" />,
+          onPress: () => autoSearch.mutate({ titleId: target.id }),
+        },
+        {
+          label: target.monitored ? "Unmonitor" : "Monitor",
+          icon: (
+            <Icon icon={target.monitored ? EyeOff : Eye} size={18} color="#a1a1aa" />
+          ),
+          onPress: () =>
+            monitor.mutate({ facet, titleId: target.id, monitored: !target.monitored }),
+        },
+      ]
+    : [];
+  const openActions = (item: ScryerItem) => {
+    mediumHaptic();
+    flow.open("actions", item);
+  };
+
+  const tokens = filterTokens([
+    choiceToken({
+      key: "monitor",
+      value: monitorFilter,
+      defaultValue: "monitored",
+      options: MONITOR_FILTER_OPTIONS,
+      reset: () => setMonitorFilter("monitored"),
+    }),
+  ]);
+
+  const header = (
+    <>
+      <LibraryToolbar
+        title="Scryer"
+        serviceId="scryer"
+        view={{ mode: view.mode, onToggle: view.toggle }}
+      />
+      <CachedDataBanner serviceId="scryer" label="Scryer" />
+      <SegmentedControl
+        options={facets}
+        value={facet}
+        onChange={(next) => {
+          setFacet(next);
+          search.reset();
+        }}
+        className="mb-4"
+      />
+      <LibrarySearchField
+        query={search.query}
+        onQuery={search.setQuery}
+        accessibilityLabel={`Search your ${noun}`}
+        filter={{
+          onPress: () => setFilterSortOpen(true),
+          activeCount: tokens.length,
+          sort: {
+            icon: librarySortIcon(sort),
+            label: SORT_OPTIONS.find((o) => o.key === sort)?.label ?? sort,
+          },
+        }}
+      />
+      <FilterTokenRow tokens={tokens} />
+      {/* shortcut: one page of the server's maximum, paginate if a facet ever outgrows it */}
+      {data?.hasMore ? (
+        <Text className="text-zinc-500 text-xs mb-2">
+          Showing the first {SCRYER_LIBRARY_LIMIT.toLocaleString()} {noun}.
+        </Text>
+      ) : null}
+    </>
+  );
+
+  return (
+    <ScreenWrapper scrollable={false}>
+      <MonitoredLibraryGrid
+        data={data?.items}
+        isLoading={isLoading}
+        error={error}
+        monitorFilter={monitorFilter}
+        isMissing={scryerIsMissing}
+        search={{
+          filter: searchFilter,
+          query: search.applied,
+          onShowAll: () => setMonitorFilter("all"),
+        }}
+        sort={sort}
+        compare={compareScryer}
+        serviceId="scryer"
+        placeholderIcon={Clapperboard}
+        nounPlural={noun}
+        renderFooter={scryerFooter}
+        posterStatus={scryerPosterStatus}
+        onItemPress={openActions}
+        onItemLongPress={openActions}
+        mode={view.mode}
+        renderRow={(item) => (
+          <ArrLibraryListRow
+            images={item.images}
+            serviceId="scryer"
+            placeholderIcon={Clapperboard}
+            title={item.title}
+            footer={scryerFooter(item)}
+            status={scryerPosterStatus(item)}
+            onPress={() => openActions(item)}
+            onLongPress={() => openActions(item)}
+          />
+        )}
+        ListHeaderComponent={header}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor="#3b82f6"
+            colors={["#3b82f6"]}
+            progressBackgroundColor={theme.surface}
+          />
+        }
+        contentContainerStyle={{ paddingTop: 7 * uiScale, paddingBottom: bottomPadding }}
+      />
+
+      <ActionSheet
+        {...flow.bind("actions")}
+        title={target?.title}
+        subtitle={target?.year ? String(target.year) : undefined}
+        actions={actions}
+      />
+
+      <FilterSortSheet
+        visible={filterSortOpen}
+        onClose={() => setFilterSortOpen(false)}
+        title={`Filter & sort ${noun}`}
+        filterOptions={MONITOR_FILTER_OPTIONS.map((f) => ({ key: f.value, label: f.label }))}
+        filterValue={monitorFilter}
+        onFilterChange={setMonitorFilter}
+        sortOptions={SORT_OPTIONS}
+        sortValue={sort}
+        onSortChange={setSort}
+      />
+    </ScreenWrapper>
+  );
+}

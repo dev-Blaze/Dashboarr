@@ -9,6 +9,7 @@ export const SERVICE_IDS = [
   "sonarr",
   "lidarr",
   "bindery",
+  "scryer",
   "overseerr",
   "tautulli",
   "tracearr",
@@ -206,6 +207,7 @@ export const SERVICE_DEFAULTS: Record<
   // pingService and the connection probe POST a minimal query instead
   // (mirrors nzbget/rtorrent/transmission). defaultPort is the webgui port.
   unraid: { name: "unRAID", defaultPort: 80, apiBasePath: "", pingPath: "/graphql" },
+  scryer: { name: "Scryer", defaultPort: 8080, apiBasePath: "", pingPath: "/graphql" },
   // Versioned JSON-RPC over WSS, handled in lib/truenas-rpc.ts.
   truenas: { name: "TrueNAS", defaultPort: 443, apiBasePath: "", pingPath: "" },
   // Tdarr's REST API lives on the server process (port 8266), not the WebUI

@@ -241,6 +241,14 @@ export const SERVICE_CATALOG: Record<ServiceId, ServiceCatalogEntry> = {
     apiKeyHint: "Account Settings",
   },
 
+  scryer: {
+    category: "automation",
+    tagline: "Movies, series and anime",
+    keywords: ["movies", "tv", "series", "anime"],
+    authShape: "apiKey",
+    apiKeyHint: "Settings > Profile > API keys",
+  },
+
   // --- Monitoring ---
   tautulli: {
     category: "monitoring",

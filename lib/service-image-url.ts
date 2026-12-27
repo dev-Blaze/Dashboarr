@@ -7,6 +7,17 @@ export function isHttpUrl(u: string | null | undefined): u is string {
 }
 
 /**
+ * Resolves a Scryer image path. Its proxy routes are public and root-relative,
+ * and already start with the server's base path when it has one configured.
+ */
+export function scryerImageUrl(baseUrl: string, path: string): string {
+  if (/^https?:/i.test(path)) return path;
+  const base = baseUrl.replace(/\/+$/, "");
+  const basePath = base.replace(/^https?:\/\/[^/]+/i, "");
+  return base + (basePath && path.startsWith(`${basePath}/`) ? path.slice(basePath.length) : path);
+}
+
+/**
  * Rewrites an *arr `/MediaCover/...` image path (which the web UI serves
  * behind session auth) to the API route that accepts `apikey`, using the
  * -500 resized variant. Any other path is returned unchanged.

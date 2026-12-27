@@ -18,6 +18,11 @@ export type MoviesSortKey =
   | "duration-asc"
   | "next-airing-asc";
 
+export type ScryerSortKey = Extract<
+  MoviesSortKey,
+  `${"added" | "title" | "year" | "size"}-${"asc" | "desc"}`
+>;
+
 // Sonarr's runtime is per-episode, not per-series, so duration isn't a
 // meaningful series sort axis.
 export type SeriesSortKey = Exclude<MoviesSortKey, "duration-desc" | "duration-asc">;
@@ -90,6 +95,7 @@ interface SortPreferences {
   requests: RequestsSortKey;
   downloads: DownloadsSortKey;
   releases: ReleasesSortKey;
+  scryer: ScryerSortKey;
 }
 
 export const SORT_DEFAULTS: SortPreferences = {
@@ -103,6 +109,7 @@ export const SORT_DEFAULTS: SortPreferences = {
   requests: "created-desc",
   downloads: "progress-desc",
   releases: "seeders-desc",
+  scryer: "added-desc",
 };
 
 interface SortStore extends SortPreferences {
@@ -117,6 +124,7 @@ interface SortStore extends SortPreferences {
   setRequests: (v: RequestsSortKey) => void;
   setDownloads: (v: DownloadsSortKey) => void;
   setReleases: (v: ReleasesSortKey) => void;
+  setScryer: (v: ScryerSortKey) => void;
 }
 
 function snapshot(state: SortPreferences): SortPreferences {
@@ -131,6 +139,7 @@ function snapshot(state: SortPreferences): SortPreferences {
     requests: state.requests,
     downloads: state.downloads,
     releases: state.releases,
+    scryer: state.scryer,
   };
 }
 
@@ -184,5 +193,9 @@ export const useSortStore = create<SortStore>((set, get) => ({
   setReleases: (releases) => {
     set({ releases });
     setJSON(STORAGE_KEY, snapshot({ ...get(), releases }));
+  },
+  setScryer: (scryer) => {
+    set({ scryer });
+    setJSON(STORAGE_KEY, snapshot({ ...get(), scryer }));
   },
 }));

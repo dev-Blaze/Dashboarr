@@ -15,6 +15,7 @@ import { buildUrl } from "@/lib/url-builder";
 import { readTrueNasOverview, TrueNasAuthError } from "@/lib/truenas-rpc";
 import { applyMediaServerAuth } from "@/lib/media-server-config";
 import { versionAtLeast } from "@/lib/version-compare";
+import type { GraphqlEnvelope } from "@/lib/graphql";
 import { getDemoResponse } from "@/lib/demo-data";
 import {
   isPrivateUrl,
@@ -650,8 +651,8 @@ export async function serviceRequest<T>(
     // Authorization: MediaBrowser shape that survives it, or hands back the
     // ApiKey query param when a proxy already owns that header (#399).
     authParams = applyMediaServerAuth(headers, serviceId, secrets.apiKey);
-  } else if (serviceId === "tracearr") {
-    // Tracearr's public API uses a Bearer token (Authorization: Bearer
+  } else if (serviceId === "tracearr" || serviceId === "scryer") {
+    // Tracearr's public API and Scryer use a Bearer token (Tracearr's is
     // trr_pub_<token>). Image-proxy URLs are public, so only API calls need it.
     if (secrets.apiKey) {
       headers.set("Authorization", `Bearer ${secrets.apiKey}`);
@@ -906,7 +907,7 @@ export async function pingService(
     serviceId === "nzbhydra2"
   ) {
     // apikey already in query params
-  } else if (serviceId === "tracearr") {
+  } else if (serviceId === "tracearr" || serviceId === "scryer") {
     if (secrets.apiKey) headers.set("Authorization", `Bearer ${secrets.apiKey}`);
   } else if (serviceId === "jellystat") {
     if (secrets.apiKey) headers.set("x-api-token", secrets.apiKey);
@@ -981,7 +982,7 @@ export async function pingService(
     const isNzbget = serviceId === "nzbget";
     const isRtorrent = serviceId === "rtorrent";
     const isTransmission = serviceId === "transmission";
-    const isUnraid = serviceId === "unraid";
+    const isGraphql = serviceId === "unraid" || serviceId === "scryer";
     const isDeluge = serviceId === "deluge";
     let method = "GET";
     let body: string | undefined;
@@ -1008,7 +1009,7 @@ export async function pingService(
       body = JSON.stringify({ method: "auth.check_session", params: [], id: 1 });
       // Bare value — Deluge <= 2.0.5 string-compares this header.
       headers.set("Content-Type", "application/json");
-    } else if (isUnraid) {
+    } else if (isGraphql) {
       // unRAID's /graphql rejects GET — POST the cheapest valid document.
       // `{__typename}` needs no schema knowledge; even an errors[] response
       // (< 500) proves the endpoint is alive.
@@ -1599,6 +1600,44 @@ export function ensureSeerrSession(instanceId: string, pinnedBaseUrl?: string): 
     store.clearSeerrStaleHost(instanceId, host);
     return me;
   });
+}
+
+// POST /graphql probe shared by unRAID and Scryer: classifies transport
+// failures, then hands the JSON envelope to `verdict`.
+async function probeGraphql<T>(
+  url: string,
+  headers: Headers,
+  query: string,
+  signal: AbortSignal,
+  verdict: (json: GraphqlEnvelope<T> | null) => ProbeOutcome,
+  forbidden = "Invalid API key",
+): Promise<ProbeOutcome> {
+  headers.set("Content-Type", "application/json");
+  headers.set("Accept", "application/json");
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ query }),
+    signal,
+  });
+  if (res.status === 401) return { kind: "auth_failed", message: "Invalid API key" };
+  if (res.status === 403) return { kind: "auth_failed", message: forbidden };
+  if (res.status >= 500)
+    return { kind: "unreachable", message: `Server error ${res.status}` };
+  if (!res.ok)
+    return { kind: "unreachable", message: `Unexpected status ${res.status}` };
+  const ct = res.headers.get("content-type");
+  if (!ct?.toLowerCase().includes("application/json"))
+    return {
+      kind: "unreachable",
+      message:
+        "Got an HTML page instead of the API. The service may be behind an auth proxy (Authentik/Authelia) — exclude /graphql from the proxy.",
+    };
+  try {
+    return verdict((await res.json()) as GraphqlEnvelope<T> | null);
+  } catch {
+    return { kind: "unreachable", message: "Invalid JSON response" };
+  }
 }
 
 async function runConnectionProbe(
@@ -2247,54 +2286,56 @@ async function runConnectionProbe(
       // GraphQL auth failures can arrive EITHER as HTTP 401/403 OR as HTTP 200
       // with an errors[] array (extensions.code UNAUTHENTICATED / FORBIDDEN) —
       // handle both.
-      const url = buildUrl(baseUrl, defaults.apiBasePath, defaults.pingPath);
-      const headers = makeHeaders({
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      });
+      const headers = makeHeaders();
       if (apiKey) headers.set("X-Api-Key", apiKey);
-      const res = await fetch(url, {
-        method: "POST",
+      return probeGraphql<{ array?: { state?: string } }>(
+        buildUrl(baseUrl, defaults.apiBasePath, defaults.pingPath),
         headers,
-        body: JSON.stringify({ query: "query Probe { array { state } }" }),
+        "query Probe { array { state } }",
         signal,
-      });
-      if (res.status === 401 || res.status === 403)
-        return { kind: "auth_failed", message: "Invalid API key" };
-      if (res.status >= 500)
-        return { kind: "unreachable", message: `Server error ${res.status}` };
-      if (!res.ok)
-        return { kind: "unreachable", message: `Unexpected status ${res.status}` };
-      const ct = res.headers.get("content-type");
-      if (!ct?.toLowerCase().includes("application/json"))
-        return {
-          kind: "unreachable",
-          message:
-            "Got an HTML page instead of the API. The service may be behind an auth proxy (Authentik/Authelia) — exclude /graphql from the proxy.",
-        };
-      try {
-        const json = (await res.json()) as {
-          data?: { array?: { state?: string } };
-          errors?: Array<{ message?: string; extensions?: { code?: string } }>;
-        } | null;
-        if (json?.data?.array?.state) return { kind: "ok" };
-        const err = json?.errors?.[0];
-        if (json?.errors?.length) {
-          // errors-without-data has two realistic causes: a bad key
-          // (UNAUTHENTICATED) or a key missing the Array read scope
-          // (FORBIDDEN) — both are fixed in unRAID's API key settings.
-          return {
-            kind: "auth_failed",
-            message:
-              err?.extensions?.code === "FORBIDDEN"
-                ? "API key lacks permission to read the array — grant it in unRAID's API key settings"
-                : err?.message || "Invalid API key",
-          };
-        }
-        return { kind: "unreachable", message: "Unexpected GraphQL response" };
-      } catch {
-        return { kind: "unreachable", message: "Invalid JSON response" };
-      }
+        (json) => {
+          if (json?.data?.array?.state) return { kind: "ok" };
+          const err = json?.errors?.[0];
+          if (json?.errors?.length) {
+            // errors-without-data has two realistic causes: a bad key
+            // (UNAUTHENTICATED) or a key missing the Array read scope
+            // (FORBIDDEN) — both are fixed in unRAID's API key settings.
+            return {
+              kind: "auth_failed",
+              message:
+                err?.extensions?.code === "FORBIDDEN"
+                  ? "API key lacks permission to read the array — grant it in unRAID's API key settings"
+                  : err?.message || "Invalid API key",
+            };
+          }
+          return { kind: "unreachable", message: "Unexpected GraphQL response" };
+        },
+      );
+    }
+
+    case "scryer": {
+      // scryerVersion needs an authenticated actor, so it validates the key
+      // and stays cheap enough to be the 30s health check.
+      const headers = makeHeaders();
+      if (apiKey) headers.set("Authorization", `Bearer ${apiKey}`);
+      return probeGraphql<{ scryerVersion?: string }>(
+        buildUrl(baseUrl, defaults.apiBasePath, defaults.pingPath),
+        headers,
+        "query ScryerProbe { scryerVersion }",
+        signal,
+        (json) => {
+          const version = json?.data?.scryerVersion;
+          if (!version) {
+            return { kind: "auth_failed", message: json?.errors?.[0]?.message || "Invalid API key" };
+          }
+          if (!versionAtLeast(version, "0.23.2")) {
+            return { kind: "unreachable", message: "Requires Scryer 0.23.2 or newer" };
+          }
+          return { kind: "ok" };
+        },
+        // With login disabled Scryer answers a non-LAN peer with 403.
+        "Scryer refused this device. Enable login in Scryer, or allow this IP.",
+      );
     }
 
     case "tdarr": {

@@ -135,6 +135,7 @@ const FIXTURE_KINDS = [
   { id: "glances", url: "http://glances.local:61208", secrets: { username: "u", password: "p" } },
   { id: "rtorrent", url: "http://seedbox.local/RPC2", secrets: { username: "u", password: "p" } },
   { id: "nzbget", url: "http://nzbget.local:6789", secrets: { username: "u", password: "p" } },
+  { id: "scryer", url: "http://scryer.local:8080", secrets: { apiKey: "scryer-key" } },
 ];
 
 function makeState(overrides: Partial<FakeState> = {}): FakeState {
@@ -977,6 +978,64 @@ describe("testServiceConnection — auth-proxy detection (#239)", () => {
       apiKey: "k",
     });
     expect(result.kind).toBe("ok");
+  });
+});
+
+describe("Scryer — Bearer auth and connection probe", () => {
+  let originalFetch: typeof global.fetch;
+  let fetchSpy: jest.Mock;
+  const input = { url: "http://scryer.local:8080", apiKey: "scryer-key" };
+  const reply = (status: number, body: unknown, contentType = "application/json") => ({
+    ok: status < 400,
+    status,
+    statusText: "",
+    headers: new Headers({ "content-type": contentType }),
+    json: async () => body,
+  });
+  const probeReply = (version: string) => reply(200, { data: { scryerVersion: version } });
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+    fetchSpy = fetchMock();
+    global.fetch = fetchSpy as any;
+    mockStateRef.current = makeState();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+  });
+
+  it("probes /graphql with a Bearer key and no X-Api-Key", async () => {
+    fetchSpy.mockResolvedValueOnce(probeReply("0.24.0"));
+    await expect(testServiceConnection("scryer", input)).resolves.toMatchObject({ kind: "ok" });
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe("http://scryer.local:8080/graphql");
+    expect(init.headers.get("Authorization")).toBe("Bearer scryer-key");
+    expect(init.headers.get("X-Api-Key")).toBeNull();
+    expect(JSON.parse(init.body).query).toBe("query ScryerProbe { scryerVersion }");
+  });
+
+  it("accepts the minimum version", async () => {
+    fetchSpy.mockResolvedValueOnce(probeReply("0.23.2"));
+    await expect(testServiceConnection("scryer", input)).resolves.toMatchObject({ kind: "ok" });
+  });
+
+  it("sends the same header from serviceRequest", async () => {
+    await serviceRequest("scryer", "/graphql", { method: "POST", body: "{}" });
+    const [, init] = fetchSpy.mock.calls[0];
+    expect(init.headers.get("Authorization")).toBe("Bearer scryer-key");
+    expect(init.headers.get("X-Api-Key")).toBeNull();
+  });
+
+  it.each([
+    ["a bad key", reply(401, {}), "auth_failed", "Invalid API key"],
+    ["a refused device", reply(403, "", "text/plain"), "auth_failed", /refused this device/],
+    ["an old server", probeReply("0.23.1"), "unreachable", /0\.23\.2 or newer/],
+    ["an auth-proxy page", reply(200, "", "text/html"), "unreachable", /HTML page/],
+  ])("reports %s", async (_name, response, kind, message) => {
+    fetchSpy.mockResolvedValueOnce(response);
+    const result = await testServiceConnection("scryer", input);
+    expect(result).toMatchObject({ kind, message: expect.stringMatching(message) });
   });
 });
 

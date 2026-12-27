@@ -1,0 +1,15 @@
+appId: com.dashboarr.app.dev
+name: Scryer
+---
+- runFlow: ../subflows/start.yaml
+- runFlow:
+    file: ../subflows/open.yaml
+    env:
+      ROUTE: /scryer
+- assertVisible: ".*The Paper Lighthouse.*"
+- tapOn: "Series"
+- assertVisible: ".*Lantern County.*"
+# Sheet only: demo mode has nothing to persist.
+- tapOn: ".*Lantern County.*"
+- assertVisible: "Automatic Search"
+- assertVisible: "Unmonitor"

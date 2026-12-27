@@ -1,4 +1,4 @@
-import { serviceRequest } from "@/lib/http-client";
+import { graphqlRequest } from "@/lib/graphql";
 import type {
   UnraidArrayDisk,
   UnraidCapacity,
@@ -10,46 +10,19 @@ import type {
 
 // unRAID's official API is GraphQL-only: every call is POST /graphql with a
 // {query, variables} JSON body (auth via X-Api-Key, injected by the http
-// client). No GraphQL client library — the envelope is small enough to unwrap
-// by hand, same spirit as rtorrent's XML-RPC layer.
+// client). The envelope is unwrapped by lib/graphql.ts.
 //
 // Schema reference: https://raw.githubusercontent.com/unraid/api/main/api/generated-schema.graphql
 
-interface GraphqlEnvelope<T> {
-  data?: T;
-  errors?: Array<{ message?: string; extensions?: { code?: string } }>;
-}
+export { GraphqlError as UnraidGraphqlError } from "@/lib/graphql";
 
-export class UnraidGraphqlError extends Error {
-  constructor(
-    public readonly errors: Array<{ message?: string; extensions?: { code?: string } }>,
-    message: string,
-  ) {
-    super(message);
-    this.name = "UnraidGraphqlError";
-  }
-}
-
-// GraphQL failures arrive as HTTP 200 with an errors[] array (HttpError
-// already covers non-2xx). Surface the first error message so toastError /
-// error banners show something actionable instead of "undefined".
-export async function unraidGraphql<T>(
+export function unraidGraphql<T>(
   query: string,
   variables?: Record<string, unknown>,
   instanceId?: string,
   timeout?: number,
 ): Promise<T> {
-  const res = await serviceRequest<GraphqlEnvelope<T>>("unraid", "/graphql", {
-    method: "POST",
-    body: JSON.stringify(variables ? { query, variables } : { query }),
-    instanceId,
-    timeout,
-  });
-  if (res?.errors?.length && !res.data) {
-    throw new UnraidGraphqlError(res.errors, res.errors[0]?.message || "unRAID API error");
-  }
-  if (!res?.data) throw new Error("Empty unRAID GraphQL response");
-  return res.data;
+  return graphqlRequest<T>("unraid", query, variables, { instanceId, timeout });
 }
 
 // BigInt schema fields (disk sizes, fs usage, capacity) serialize as strings —

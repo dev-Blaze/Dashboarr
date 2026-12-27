@@ -35,7 +35,7 @@ interface PosterImage {
 }
 
 interface MonitoredItem {
-  id: number;
+  id: number | string;
   title: string;
   monitored: boolean;
   images: PosterImage[];

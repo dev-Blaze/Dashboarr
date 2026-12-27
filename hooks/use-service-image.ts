@@ -1,8 +1,8 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { useConfigStore } from "@/store/config-store";
 import { redactUrl } from "@/lib/http-client";
 import { SERVICE_DEFAULTS, type ServiceId } from "@/lib/constants";
-import { isHttpUrl, toApiMediaCoverPath } from "@/lib/service-image-url";
+import { isHttpUrl, scryerImageUrl, toApiMediaCoverPath } from "@/lib/service-image-url";
 
 interface ServiceImage {
   url: string;
@@ -37,7 +37,10 @@ export function useServiceImage(
   const remoteUrl = rawRemote?.replace("/t/p/original/", "/t/p/w500/");
 
   let localUrl: string | undefined;
-  if (image?.url && baseUrl) {
+  if (serviceId === "scryer") {
+    // No apikey: the image routes are public, and the URL gets logged.
+    if (image?.url && baseUrl) localUrl = scryerImageUrl(baseUrl, image.url);
+  } else if (image?.url && baseUrl) {
     const base = baseUrl.replace(/\/+$/, "");
     // Radarr/Sonarr/Lidarr return /MediaCover/... which requires session auth;
     // the API route accepts apikey auth. The API version differs per service
@@ -54,6 +57,8 @@ export function useServiceImage(
   const candidates = [localUrl, remoteUrl].filter(
     (u): u is string => !!u,
   );
+  // New URLs get a fresh try, or a poster that failed once stays a placeholder.
+  useEffect(() => setFailCount(0), [localUrl, remoteUrl]);
   const src = failCount < candidates.length ? candidates[failCount] : undefined;
 
   const onError = useCallback((e?: { error?: string } | { nativeEvent?: { error?: string } }) => {

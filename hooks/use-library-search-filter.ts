@@ -5,7 +5,7 @@ import {
   type LibraryIndexEntry,
 } from "@/lib/library-search";
 
-type Searchable = { id: number; title: string; sortTitle?: string; year?: number };
+type Searchable = { id: number | string; title: string; sortTitle?: string; year?: number };
 
 /**
  * In-library search as a list predicate: undefined while the query is empty

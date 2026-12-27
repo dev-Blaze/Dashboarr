@@ -275,8 +275,8 @@ export async function pushConfigSnapshot(): Promise<void> {
   if (configState.demoMode) return;
 
   const instances = SERVICE_IDS.flatMap((kind) => {
-    // TrueNAS accounts stay on-device. The backend has no WSS poller.
-    if (kind === "truenas") return [];
+    // TrueNAS accounts and Scryer keys stay on-device: the backend polls neither.
+    if (kind === "truenas" || kind === "scryer") return [];
     const list = configState.serviceInstances[kind] ?? [];
     return list.map((inst) => {
       // Pi-hole's password is not a read-only stats key: it grants

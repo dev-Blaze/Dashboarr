@@ -67,6 +67,9 @@ const PNG_LOGOS: Partial<Record<ServiceId, number>> = {
   // Bindery's official mark (MIT, vavallee/bindery .github/assets/logo.png),
   // downscaled to 256px to match its siblings.
   bindery: require("@/assets/services/bindery.png"),
+  // Scryer's official app icon, unmodified (its TRADEMARK.md allows this for
+  // supported-app listings).
+  scryer: require("@/assets/services/scryer.png"),
   prowlarr: require("@/assets/services/prowlarr.png"),
   // Official Jackett jacket glyph, recolored white for the dark UI (upstream
   // ships it black-on-transparent).

@@ -44,4 +44,5 @@ export const SERVICE_ROUTES: Partial<Record<ServiceId, string>> = {
   maintainerr: "/(tabs)/maintainerr",
   adguard: "/(tabs)/adguard",
   beszel: "/(tabs)/beszel",
+  scryer: "/(tabs)/scryer",
 };
