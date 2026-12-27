@@ -123,6 +123,20 @@ export interface ScryerHistoryEvent {
   occurredAt: string;
 }
 
+export interface ScryerHealth {
+  // The latest HEALTH_CHECKS runs, newest first. Untyped JSON: validate it.
+  jobRuns: { summaryJson: unknown }[];
+  indexers: { name: string; isEnabled: boolean; lastErrorMessage: string | null }[];
+}
+
+/** One library root, not one disk: libraries on the same disk repeat it. */
+export interface ScryerStorageRoot {
+  path: string;
+  libraryName: string;
+  usedBytes: number | null;
+  totalBytes: number | null;
+}
+
 export type ScryerDownloadRef = Pick<ScryerQueueRow, "clientId" | "clientType" | "downloadClientItemId">;
 
 export interface ScryerExternalId {
@@ -291,6 +305,18 @@ const SEASON_QUERY = `query ScryerSeason($collectionId: ID!) {
       mediaAvailability { state primaryQualityLabel }
     }
   }
+}`;
+
+// Both need system settings rights. Scryer's health list exists only as the
+// summary of its health job.
+const HEALTH_QUERY = `query ScryerHealth {
+  jobRuns(jobKey: HEALTH_CHECKS, limit: 2) { summaryJson }
+  indexers { name isEnabled lastErrorMessage }
+}`;
+
+// Never batch with ScryerHealth: the rights differ, and a refusal nulls both.
+const STORAGE_QUERY = `query ScryerStorage {
+  storageRoots { path libraryName usedBytes totalBytes }
 }`;
 
 const MONITOR_SEASON_MUTATION = `mutation ScryerMonitorSeason($input: SetCollectionMonitoredInput!) {
@@ -677,6 +703,14 @@ export function deleteScryerTitle(
     instanceId,
     60000,
   );
+}
+
+export function getScryerHealth(instanceId?: string): Promise<ScryerHealth> {
+  return read<ScryerHealth>(HEALTH_QUERY, undefined, instanceId);
+}
+
+export function getScryerStorage(instanceId?: string) {
+  return readRoot<ScryerStorageRoot[]>(STORAGE_QUERY, undefined, instanceId);
 }
 
 /** The latest events, for one title or (without an id) the whole server. */

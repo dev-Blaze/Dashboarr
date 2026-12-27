@@ -1,15 +1,19 @@
 import { serviceRequest } from "@/lib/http-client";
+import { toArrDiskSpace } from "@/lib/scryer-normalize";
+import { getScryerStorage } from "@/services/scryer-api";
 import type { ArrDiskSpace } from "@/lib/types";
 
 // Radarr, Sonarr and Lidarr all expose the System → Status disk table at
 // /diskspace with X-Api-Key auth and an identical payload, so one function
 // serves all three (SERVICE_DEFAULTS already routes each kind's API base path).
-export type ArrDiskSpaceService = "radarr" | "sonarr" | "lidarr";
+// Scryer is GraphQL-only and maps its storage roots onto the same shape.
+export type ArrDiskSpaceService = "radarr" | "sonarr" | "lidarr" | "scryer";
 
 export function getArrDiskSpace(
   service: ArrDiskSpaceService,
   instanceId?: string,
 ): Promise<ArrDiskSpace[]> {
+  if (service === "scryer") return getScryerStorage(instanceId).then(toArrDiskSpace);
   return serviceRequest<ArrDiskSpace[]>(service, "/diskspace", { instanceId });
 }
 

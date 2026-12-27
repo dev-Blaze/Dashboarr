@@ -358,6 +358,7 @@ export const DASHBOARD_WIDGET_IDS = [
   "sonarr-queue",
   "lidarr-queue",
   "bindery-queue",
+  "scryer-queue",
   "recently-downloaded",
   "calendar",
   "still-pending",

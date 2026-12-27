@@ -5244,6 +5244,38 @@ export function getDemoResponse(
         }
         case "ScryerQueue":
           return { data: DEMO_SCRYER_QUEUE };
+        case "ScryerHealth": {
+          const checks = [
+            { source: "DiskSpace", status: "warning", message: "Less than 500 MB free on /data" },
+          ];
+          return {
+            data: {
+              jobRuns: [{ summaryJson: { checks } }],
+              indexers: [
+                { name: "Demo Indexer", isEnabled: true, lastErrorMessage: null },
+                { name: "Demo Tracker", isEnabled: true, lastErrorMessage: "Request timed out" },
+              ],
+            },
+          };
+        }
+        case "ScryerStorage": {
+          const gb = 1024 ** 3;
+          const root = (libraryName: string, path: string, used: number, total: number) => ({
+            path,
+            libraryName,
+            usedBytes: used * gb,
+            totalBytes: total * gb,
+          });
+          return {
+            data: {
+              storageRoots: [
+                root("Movies", "/data/movies", 6100, 8000),
+                root("Series", "/data/series", 6100, 8000),
+                root("Anime", "/mnt/anime", 1400, 2000),
+              ],
+            },
+          };
+        }
         case "ScryerWantedCount":
           return { data: { wantedItems: { totalCount: 4 } } };
         case "ScryerLookup":

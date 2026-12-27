@@ -1,10 +1,13 @@
 import { HttpError, serviceRequest } from "@/lib/http-client";
+import { toArrHealthIssues } from "@/lib/scryer-normalize";
+import { getScryerHealth } from "@/services/scryer-api";
 
 // Sonarr/Radarr/Prowlarr/Lidarr all expose `GET <apiBasePath>/health`, the
 // array of issues surfaced on each app's System > Health page (down indexers,
 // pending updates, failed lists, …). The relative path is identical across the
 // four — it resolves under each service's apiBasePath — so one shared fetch
-// covers all of them rather than four copies (issue #210).
+// covers all of them rather than four copies (issue #210). Scryer is
+// GraphQL-only and maps its own answer onto the same shape.
 
 export type ArrHealthType = "ok" | "notice" | "warning" | "error";
 
@@ -15,25 +18,27 @@ export interface ArrHealthIssue {
   wikiUrl?: string;
 }
 
-// The *arr kinds that expose a /health endpoint.
+// The kinds that report a list of health issues.
 //
 // Bindery is deliberately NOT here despite sitting alongside them in the app.
 // Its /api/v1/health is a liveness probe returning {status, version} — not an
 // issue array — and it is on the server's unauthenticated allowlist, so adding
 // it would feed the Health Alerts card an object it cannot render.
-export type ArrHealthServiceId = "radarr" | "sonarr" | "prowlarr" | "lidarr";
+export type ArrHealthServiceId = "radarr" | "sonarr" | "prowlarr" | "lidarr" | "scryer";
 
 export const ARR_HEALTH_SERVICE_IDS: readonly ArrHealthServiceId[] = [
   "radarr",
   "sonarr",
   "prowlarr",
   "lidarr",
+  "scryer",
 ] as const;
 
 export function getArrHealth(
   serviceId: ArrHealthServiceId,
   instanceId?: string,
 ): Promise<ArrHealthIssue[]> {
+  if (serviceId === "scryer") return getScryerHealth(instanceId).then(toArrHealthIssues);
   return serviceRequest<ArrHealthIssue[]>(serviceId, "/health", { instanceId });
 }
 

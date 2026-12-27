@@ -19,47 +19,33 @@ jest.mock("expo-secure-store", () => ({
   deleteItemAsync: jest.fn(async () => {}),
 }));
 
-import {
-  resolveDiskSpaceSource,
-  diskSpaceBindingFor,
-  DISK_SPACE_DEFAULT_SETTINGS,
-  type DiskSpaceSettingsValue,
-} from "./disk-space-settings";
+import { resolveDiskSpaceSource } from "./disk-space-settings";
 
 describe("resolveDiskSpaceSource", () => {
   it("keeps the stored source when that kind is available", () => {
     expect(
-      resolveDiskSpaceSource("sonarr", { radarr: true, sonarr: true, lidarr: false }),
+      resolveDiskSpaceSource("sonarr", { radarr: true, sonarr: true, lidarr: false, scryer: false }),
     ).toBe("sonarr");
   });
 
   it("falls back to the first configured kind in radarr → sonarr → lidarr order", () => {
     expect(
-      resolveDiskSpaceSource("radarr", { radarr: false, sonarr: true, lidarr: true }),
+      resolveDiskSpaceSource("radarr", { radarr: false, sonarr: true, lidarr: true, scryer: false }),
     ).toBe("sonarr");
     expect(
-      resolveDiskSpaceSource("sonarr", { radarr: false, sonarr: false, lidarr: true }),
+      resolveDiskSpaceSource("sonarr", { radarr: false, sonarr: false, lidarr: true, scryer: false }),
     ).toBe("lidarr");
+  });
+
+  it("falls back to scryer when it is the only configured kind", () => {
+    expect(
+      resolveDiskSpaceSource("radarr", { radarr: false, sonarr: false, lidarr: false, scryer: true }),
+    ).toBe("scryer");
   });
 
   it("returns the stored source when nothing is configured", () => {
     expect(
-      resolveDiskSpaceSource("lidarr", { radarr: false, sonarr: false, lidarr: false }),
+      resolveDiskSpaceSource("lidarr", { radarr: false, sonarr: false, lidarr: false, scryer: false }),
     ).toBe("lidarr");
-  });
-});
-
-describe("diskSpaceBindingFor", () => {
-  const settings: DiskSpaceSettingsValue = {
-    ...DISK_SPACE_DEFAULT_SETTINGS,
-    radarrInstanceIds: ["r1"],
-    sonarrInstanceIds: ["s1"],
-    lidarrInstanceIds: ["l1"],
-  };
-
-  it("returns the binding field matching the source", () => {
-    expect(diskSpaceBindingFor(settings, "radarr")).toEqual(["r1"]);
-    expect(diskSpaceBindingFor(settings, "sonarr")).toEqual(["s1"]);
-    expect(diskSpaceBindingFor(settings, "lidarr")).toEqual(["l1"]);
   });
 });

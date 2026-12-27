@@ -14,6 +14,8 @@ import {
   seasonNumberOf,
   sortNumerically,
   toScryerItem,
+  toArrDiskSpace,
+  toArrHealthIssues,
 } from "@/lib/scryer-normalize";
 import type {
   ScryerCollection,
@@ -291,5 +293,74 @@ describe("scryerDeleteConfirm", () => {
     const confirm = scryerDeleteConfirm("A", true, { ...loaded, data: { ...data, ...guard } });
     expect(confirm.disabled).toBe(true);
     expect(confirm.message).toContain("web app");
+  });
+});
+
+describe("toArrHealthIssues", () => {
+  const check = (source: string, status: string) => ({ source, status, message: source });
+  const indexer = (name: string, error: string | null = null, isEnabled = true) => ({
+    name,
+    isEnabled,
+    lastErrorMessage: error,
+  });
+  const run = (...checks: unknown[]) => ({ summaryJson: { checks } });
+
+  it("skips a running job and ok checks", () => {
+    const jobRuns = [{ summaryJson: null }, run(check("DiskSpace", "error"), check("RecycleBin", "ok"))];
+    expect(toArrHealthIssues({ jobRuns, indexers: [] })).toEqual([
+      { source: "DiskSpace", type: "error", message: "DiskSpace" },
+    ]);
+  });
+
+  it("drops the stored indexer check once an indexer is enabled", () => {
+    const jobRuns = [run(check("Indexer", "warning"))];
+    expect(toArrHealthIssues({ jobRuns, indexers: [indexer("a")] })).toEqual([]);
+    expect(toArrHealthIssues({ jobRuns, indexers: [indexer("a", null, false)] })).toHaveLength(1);
+  });
+
+  it("lists failing indexers once, an error only when all of them fail", () => {
+    const off = indexer("c", "old", false);
+    const some = [indexer("a", "timeout"), indexer("b"), off];
+    expect(toArrHealthIssues({ jobRuns: [], indexers: some })).toEqual([
+      { source: "Indexer", type: "warning", message: "a: timeout" },
+    ]);
+    const all = [indexer("a", "timeout"), indexer("b", "401"), off];
+    expect(toArrHealthIssues({ jobRuns: [], indexers: all })).toEqual([
+      { source: "Indexer", type: "error", message: "a: timeout\nb: 401" },
+    ]);
+  });
+
+  it.each([[null], ["text"], [{}], [{ checks: "none" }], [{ checks: [null, { source: 1 }] }]])(
+    "ignores a summary shaped like %j",
+    (summaryJson) => {
+      expect(toArrHealthIssues({ jobRuns: [{ summaryJson }], indexers: [] })).toEqual([]);
+    },
+  );
+});
+
+describe("toArrDiskSpace", () => {
+  const root = (path: string, used: number | null, total: number | null = 2 ** 40) => ({
+    path,
+    libraryName: path.slice(1),
+    usedBytes: used,
+    totalBytes: total,
+  });
+
+  it("merges libraries on one disk, despite writes between measurements", () => {
+    const roots = [root("/series", 5e11 + 80_000), root("/anime", 5e11)];
+    expect(toArrDiskSpace(roots)).toEqual([
+      { path: "/anime", label: "anime, series (/anime)", freeSpace: 2 ** 40 - 5e11, totalSpace: 2 ** 40 },
+    ]);
+  });
+
+  it("keeps different disks apart and drops unmeasured roots", () => {
+    const roots = [
+      root("/a", 5e11),
+      root("/b", 6e11),
+      root("/c", 5e11, 2 ** 41),
+      root("/d", null),
+      root("/e", 0, null),
+    ];
+    expect(toArrDiskSpace(roots).map((d) => d.path)).toEqual(["/a", "/b", "/c"]);
   });
 });

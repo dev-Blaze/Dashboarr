@@ -1,25 +1,26 @@
 import { View, Text } from "react-native";
 import { ServerCrash } from "lucide-react-native";
 import { useQueries } from "@tanstack/react-query";
+import { useIsFocused } from "expo-router";
 import { Icon } from "@/components/ui/icon";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { SkeletonCardContent } from "@/components/ui/skeleton";
 import { DiskUsageRow } from "@/components/dashboard/disk-usage-row";
 import { getArrDiskSpace, selectDiskSpace } from "@/services/arr-diskspace";
 import { useWidgetSettings } from "@/hooks/use-widget-settings";
-import {
-  useAttachedEnabledInstances,
-  useWorkspaceScopedInstances,
-} from "@/hooks/use-workspace-instances";
+import { useWorkspaceScopedInstances } from "@/hooks/use-workspace-instances";
 import { aggregateMultiInstanceState } from "@/lib/multi-instance-query";
 import { POLLING_INTERVALS, SERVICE_DEFAULTS } from "@/lib/constants";
 import {
   DISK_SPACE_DEFAULT_SETTINGS,
-  resolveDiskSpaceSource,
-  diskSpaceBindingFor,
+  useDiskSpaceSource,
   type DiskSpaceSettingsValue,
 } from "@/components/dashboard/widget-settings/disk-space-settings";
 import type { WidgetComponentProps } from "@/components/dashboard/widget-registry";
+import { GraphqlError } from "@/lib/graphql";
+
+// GraphQL only (Scryer): the server answered, the key just lacks the right.
+const isRefused = (error: unknown) => error instanceof GraphqlError && error.status === 403;
 
 export function DiskSpaceCard({ slotId }: WidgetComponentProps) {
   const { settings } = useWidgetSettings<DiskSpaceSettingsValue>(
@@ -30,20 +31,13 @@ export function DiskSpaceCard({ slotId }: WidgetComponentProps) {
   // Workspace-scoped availability drives the source-forcing decision so a
   // Sonarr-only dashboard renders Sonarr disks without the user ever opening
   // the settings (#148 pattern; mirrors speed-stats).
-  const wsRadarr = useAttachedEnabledInstances("radarr");
-  const wsSonarr = useAttachedEnabledInstances("sonarr");
-  const wsLidarr = useAttachedEnabledInstances("lidarr");
-  const source = resolveDiskSpaceSource(settings.source, {
-    radarr: wsRadarr.length > 0,
-    sonarr: wsSonarr.length > 0,
-    lidarr: wsLidarr.length > 0,
-  });
+  const { source, bindingField } = useDiskSpaceSource(settings.source);
   const sourceName = SERVICE_DEFAULTS[source].name;
 
-  const instances = useWorkspaceScopedInstances(
-    source,
-    diskSpaceBindingFor(settings, source),
-  );
+  const instances = useWorkspaceScopedInstances(source, settings[bindingField]);
+
+  // Scryer only: nothing is asked of it while the dashboard is hidden.
+  const focused = useIsFocused();
 
   // Fan out across the bound instances; each keeps its own cache slot via the
   // [serviceId, instanceId, endpoint] key shape (shared with the path picker).
@@ -52,6 +46,7 @@ export function DiskSpaceCard({ slotId }: WidgetComponentProps) {
       queryKey: [source, inst.id, "diskspace"] as const,
       queryFn: () => getArrDiskSpace(source, inst.id),
       refetchInterval: POLLING_INTERVALS.diskSpace,
+      enabled: source !== "scryer" || focused,
     })),
   });
   const { isInitialLoading, isAllErrored } = aggregateMultiInstanceState(queries);
@@ -87,8 +82,10 @@ export function DiskSpaceCard({ slotId }: WidgetComponentProps) {
         {header}
         <View className="flex-row items-center gap-2 py-1">
           <Icon icon={ServerCrash} size={16} color="#71717a" />
-          <Text className="text-zinc-500 text-sm">
-            Could not reach {sourceName}
+          <Text className="text-zinc-500 text-sm shrink">
+            {queries.every((q) => isRefused(q.error))
+              ? `No permission to view ${sourceName} disks`
+              : `Could not reach ${sourceName}`}
           </Text>
         </View>
       </Card>
@@ -132,8 +129,10 @@ export function DiskSpaceCard({ slotId }: WidgetComponentProps) {
               {q?.isError && !q.data ? (
                 <View className="flex-row items-center gap-2">
                   <Icon icon={ServerCrash} size={16} color="#71717a" />
-                  <Text className="text-zinc-500 text-sm">
-                    Could not reach {inst.name}
+                  <Text className="text-zinc-500 text-sm shrink">
+                    {isRefused(q.error)
+                      ? `No permission to view ${inst.name} disks`
+                      : `Could not reach ${inst.name}`}
                   </Text>
                 </View>
               ) : (

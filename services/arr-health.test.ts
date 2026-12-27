@@ -31,6 +31,7 @@ import {
   ARR_HEALTH_SERVICE_IDS,
   describeTestAllOutcome,
   formatTestAllReport,
+  getArrHealth,
   testAllForHealthSource,
   testAllTargetForHealthSource,
   type ArrHealthServiceId,
@@ -255,11 +256,12 @@ describe("formatTestAllReport", () => {
 });
 
 describe("ARR_HEALTH_SERVICE_IDS", () => {
-  it("covers exactly the four *arr kinds with an issue-array /health", () => {
+  it("covers exactly the kinds that report health issues", () => {
     expect([...ARR_HEALTH_SERVICE_IDS].sort()).toEqual([
       "lidarr",
       "prowlarr",
       "radarr",
+      "scryer",
       "sonarr",
     ]);
   });
@@ -270,5 +272,19 @@ describe("ARR_HEALTH_SERVICE_IDS", () => {
     // would hand the Health Alerts card a shape it cannot render. This
     // assertion exists so the omission reads as deliberate rather than missed.
     expect(ARR_HEALTH_SERVICE_IDS).not.toContain("bindery" as never);
+  });
+});
+
+describe("getArrHealth", () => {
+  it("maps Scryer's GraphQL answer onto the shared issue shape", async () => {
+    mockRequest.mockResolvedValue({
+      data: {
+        jobRuns: [],
+        indexers: [{ name: "Alpha", isEnabled: true, lastErrorMessage: "down" }],
+      },
+    });
+    expect(await getArrHealth("scryer")).toEqual([
+      { source: "Indexer", type: "error", message: "Alpha: down" },
+    ]);
   });
 });

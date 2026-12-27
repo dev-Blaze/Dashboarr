@@ -41,7 +41,7 @@ export const DiskUsageRow = memo(function DiskUsageRow({
         <View className="flex-row items-center gap-1.5 flex-1 min-w-0">
           <Icon icon={HardDrive} size={11} color="#a1a1aa" />
           <Text
-            className="text-zinc-300 text-xs font-medium"
+            className="text-zinc-300 text-xs font-medium shrink"
             numberOfLines={1}
           >
             {label}

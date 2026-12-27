@@ -22,12 +22,13 @@ import { SERVICE_DEFAULTS } from "@/lib/constants";
 // A widget shows ONE source service at a time — Radarr and Sonarr on the same
 // box report the same mounts, so merging sources would duplicate disks (or
 // need fragile path dedupe). Place several widgets for several servers.
-export type DiskSpaceSource = "radarr" | "sonarr" | "lidarr";
+export type DiskSpaceSource = "radarr" | "sonarr" | "lidarr" | "scryer";
 
 const DISK_SPACE_SOURCES: readonly DiskSpaceSource[] = [
   "radarr",
   "sonarr",
   "lidarr",
+  "scryer",
 ];
 
 const SOURCE_OPTIONS: readonly { value: DiskSpaceSource; label: string }[] =
@@ -48,6 +49,7 @@ export interface DiskSpaceSettingsValue extends Record<string, unknown> {
   radarrInstanceIds: InstanceBindingValue;
   sonarrInstanceIds: InstanceBindingValue;
   lidarrInstanceIds: InstanceBindingValue;
+  scryerInstanceIds: InstanceBindingValue;
   // Which mounts to show. "all" = every reported mount; an array of path
   // strings restricts the list, applied per-instance.
   paths: DiskPathsValue;
@@ -59,13 +61,14 @@ export const DISK_SPACE_DEFAULT_SETTINGS: DiskSpaceSettingsValue = {
   radarrInstanceIds: INSTANCE_BINDING_ALL,
   sonarrInstanceIds: INSTANCE_BINDING_ALL,
   lidarrInstanceIds: INSTANCE_BINDING_ALL,
+  scryerInstanceIds: INSTANCE_BINDING_ALL,
   paths: DISK_PATHS_ALL,
 };
 
 /**
  * The source actually used, given what's configured on this workspace. The
  * stored choice wins when that kind is available; otherwise it's forced to the
- * first configured kind (radarr → sonarr → lidarr). Shared by the card and the
+ * first configured kind (radarr → sonarr → lidarr → scryer). Shared by the card and the
  * settings panel so they never disagree — mirrors resolveSpeedStatsSource.
  */
 export function resolveDiskSpaceSource(
@@ -76,29 +79,17 @@ export function resolveDiskSpaceSource(
   return DISK_SPACE_SOURCES.find((s) => available[s]) ?? source;
 }
 
-/** The instance binding field matching the given source. */
-export function diskSpaceBindingFor(
-  settings: DiskSpaceSettingsValue,
-  source: DiskSpaceSource,
-): InstanceBindingValue {
-  switch (source) {
-    case "radarr":
-      return settings.radarrInstanceIds;
-    case "sonarr":
-      return settings.sonarrInstanceIds;
-    case "lidarr":
-      return settings.lidarrInstanceIds;
-  }
+/** The source in use on this workspace, the setting that binds it, and every kind it could be. */
+export function useDiskSpaceSource(stored: DiskSpaceSource) {
+  const available: Record<DiskSpaceSource, boolean> = {
+    radarr: useAttachedEnabledInstances("radarr").length > 0,
+    sonarr: useAttachedEnabledInstances("sonarr").length > 0,
+    lidarr: useAttachedEnabledInstances("lidarr").length > 0,
+    scryer: useAttachedEnabledInstances("scryer").length > 0,
+  };
+  const source = resolveDiskSpaceSource(stored, available);
+  return { source, available, bindingField: `${source}InstanceIds` as const };
 }
-
-const BINDING_FIELD: Record<
-  DiskSpaceSource,
-  "radarrInstanceIds" | "sonarrInstanceIds" | "lidarrInstanceIds"
-> = {
-  radarr: "radarrInstanceIds",
-  sonarr: "sonarrInstanceIds",
-  lidarr: "lidarrInstanceIds",
-};
 
 export function DiskSpaceSettings({ slotId }: WidgetSettingsComponentProps) {
   const { settings, update } = useWidgetSettings<DiskSpaceSettingsValue>(
@@ -107,15 +98,7 @@ export function DiskSpaceSettings({ slotId }: WidgetSettingsComponentProps) {
   );
   // Scoped to the active workspace so the source chips and pickers match what
   // the card actually renders (#148 pattern).
-  const radarrInstances = useAttachedEnabledInstances("radarr");
-  const sonarrInstances = useAttachedEnabledInstances("sonarr");
-  const lidarrInstances = useAttachedEnabledInstances("lidarr");
-  const available: Record<DiskSpaceSource, boolean> = {
-    radarr: radarrInstances.length > 0,
-    sonarr: sonarrInstances.length > 0,
-    lidarr: lidarrInstances.length > 0,
-  };
-  const source = resolveDiskSpaceSource(settings.source, available);
+  const { source, available, bindingField } = useDiskSpaceSource(settings.source);
   const configuredKinds = DISK_SPACE_SOURCES.filter((s) => available[s]);
 
   return (
@@ -145,12 +128,12 @@ export function DiskSpaceSettings({ slotId }: WidgetSettingsComponentProps) {
         <>
           <InstancePickerRow
             serviceId={source}
-            value={diskSpaceBindingFor(settings, source)}
-            onChange={(binding) => update({ [BINDING_FIELD[source]]: binding })}
+            value={settings[bindingField]}
+            onChange={(binding) => update({ [bindingField]: binding })}
           />
           <DiskPathPickerRow
             source={source}
-            instanceIds={diskSpaceBindingFor(settings, source)}
+            instanceIds={settings[bindingField]}
             value={settings.paths}
             onChange={(paths) => update({ paths })}
           />

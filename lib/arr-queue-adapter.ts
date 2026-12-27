@@ -95,6 +95,8 @@ export interface ArrQueueAdapter {
   // Fetch the raw wanted/missing response; the header badge reads its total.
   fetchWanted: (instanceId: string) => Promise<unknown>;
   wantedCount: (data: unknown) => number;
+  // How often the card asks again; the queue's interval when omitted.
+  wantedIntervalMs?: number;
 
   // DELETE /queue/{id} — drop a stuck grab, optionally blocklisting the release
   // so it is never picked up again (#285).

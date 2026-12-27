@@ -45,6 +45,7 @@ import { RadarrQueueCard } from "@/components/dashboard/radarr-queue-card";
 import { SonarrQueueCard } from "@/components/dashboard/sonarr-queue-card";
 import { LidarrQueueCard } from "@/components/dashboard/lidarr-queue-card";
 import { BinderyQueueCard } from "@/components/dashboard/bindery-queue-card";
+import { ScryerQueueCard } from "@/components/dashboard/scryer-queue-card";
 import { RecentlyDownloadedCard } from "@/components/dashboard/recently-downloaded-card";
 import { CalendarCard } from "@/components/dashboard/calendar-card";
 import { StillPendingCard } from "@/components/dashboard/still-pending-card";
@@ -167,6 +168,10 @@ import {
   BinderyQueueSettings,
   BINDERY_QUEUE_DEFAULT_SETTINGS,
 } from "@/components/dashboard/widget-settings/bindery-queue-settings";
+import {
+  ScryerQueueSettings,
+  SCRYER_QUEUE_DEFAULT_SETTINGS,
+} from "@/components/dashboard/widget-settings/scryer-queue-settings";
 import {
   RecentlyDownloadedSettings,
   RECENTLY_DOWNLOADED_DEFAULT_SETTINGS,
@@ -436,6 +441,16 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetDefinition> = {
     settingsComponent: BinderyQueueSettings,
     defaultSettings: BINDERY_QUEUE_DEFAULT_SETTINGS,
   },
+  "scryer-queue": {
+    id: "scryer-queue",
+    label: "Scryer Queue",
+    description: "Movies and episodes currently downloading or grabbed",
+    icon: Clapperboard,
+    service: "scryer",
+    component: ScryerQueueCard,
+    settingsComponent: ScryerQueueSettings,
+    defaultSettings: SCRYER_QUEUE_DEFAULT_SETTINGS,
+  },
   "recently-downloaded": {
     id: "recently-downloaded",
     label: "Recently Downloaded",
@@ -597,11 +612,11 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetDefinition> = {
   "disk-space": {
     id: "disk-space",
     label: "Disk Space",
-    description: "Mount usage from Radarr, Sonarr or Lidarr — no Glances needed",
+    description: "Mount usage from Radarr, Sonarr, Lidarr or Scryer — no Glances needed",
     icon: HardDrive,
     // Bindery is deliberately absent: its /rootfolder reports freeSpace but no
     // total, and the usage bar needs both. Nothing to add here for it.
-    service: ["radarr", "sonarr", "lidarr"],
+    service: ["radarr", "sonarr", "lidarr", "scryer"],
     component: DiskSpaceCard,
     settingsComponent: DiskSpaceSettings,
     defaultSettings: DISK_SPACE_DEFAULT_SETTINGS,
@@ -609,11 +624,11 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetDefinition> = {
   "arr-health": {
     id: "arr-health",
     label: "Health Alerts",
-    description: "System Health warnings and errors from Sonarr, Radarr, Prowlarr and Lidarr",
+    description: "System Health warnings and errors from Sonarr, Radarr, Prowlarr, Lidarr and Scryer",
     icon: ShieldAlert,
     // Bindery is deliberately absent: it exposes no *arr-style health-check
     // array (its /health is a liveness probe returning {status, version}).
-    service: ["radarr", "sonarr", "prowlarr", "lidarr"],
+    service: ["radarr", "sonarr", "prowlarr", "lidarr", "scryer"],
     component: ArrHealthCard,
     settingsComponent: ArrHealthSettings,
     defaultSettings: ARR_HEALTH_DEFAULT_SETTINGS,

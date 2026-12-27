@@ -19,6 +19,7 @@ import { usePullToRefresh } from "@/components/common/pull-to-refresh";
 import { ScreenWrapper, useScreenBottomPadding } from "@/components/common/screen-wrapper";
 import { WorkspaceServiceGuard } from "@/components/common/workspace-service-guard";
 import { ScryerQueueList } from "@/components/scryer/queue-list";
+import { HealthIssuesBanner } from "@/components/services/health-issues-banner";
 import { QueueIssuesBanner } from "@/components/services/queue-issues-banner";
 import { ActionSheet, type ActionSheetAction } from "@/components/ui/action-sheet";
 import { Icon } from "@/components/ui/icon";
@@ -123,8 +124,8 @@ function ScryerContent() {
   // Only what is on screen: the whole library is one download.
   const { refreshing, onRefresh } = usePullToRefresh(
     (tab === "library"
-      ? ["titles", "facets", "queue"]
-      : ["queue"]
+      ? ["titles", "facets", "queue", "health"]
+      : ["queue", "health"]
     ).map((k) => ["scryer", instanceId, k]),
   );
 
@@ -192,6 +193,7 @@ function ScryerContent() {
         view={tab === "library" ? { mode: view.mode, onToggle: view.toggle } : undefined}
       />
       <CachedDataBanner serviceId="scryer" label="Scryer" />
+      <HealthIssuesBanner serviceId="scryer" className="mb-4" />
       <QueueIssuesBanner adapter={scryerArrQueueAdapter} className="mb-4" />
       <SegmentedControl
         options={TABS}

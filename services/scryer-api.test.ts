@@ -18,9 +18,11 @@ import {
   searchScryerReleases,
   getScryerEpisodes,
   getScryerFacets,
+  getScryerHealth,
   getScryerImageUrl,
   getScryerHistory,
   getScryerQueue,
+  getScryerStorage,
   getScryerTitle,
   getScryerTitles,
   getScryerWantedCount,
@@ -218,6 +220,20 @@ describe("scryer-api", () => {
     expect(sent().query).toContain("wantedItems(wantedKind: MISSING, limit: 0)");
   });
 
+  it("reads the health job and the indexers in one request", async () => {
+    mockRequest.mockResolvedValue({ data: { jobRuns: [], indexers: [] } });
+    await getScryerHealth("i1");
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+    // Never the fields that can carry credentials.
+    expect(sent().query).not.toMatch(/baseUrl|config|storedSecretKeys/);
+  });
+
+  it("reads the storage roots on their own", async () => {
+    mockRequest.mockResolvedValue({ data: { storageRoots: [] } });
+    await expect(getScryerStorage("i1")).resolves.toEqual([]);
+    expect(sent().query).not.toMatch(/jobRuns|indexers/);
+  });
+
   it("reads both queue roots in one request", async () => {
     mockRequest.mockResolvedValue({ data: {} });
     await getScryerQueue();
@@ -258,6 +274,8 @@ describe("scryer-api", () => {
       getScryerQueue(),
       getScryerWantedCount().catch(() => {}),
       getScryerEpisodes("c1").catch(() => {}),
+      getScryerHealth(),
+      getScryerStorage(),
       getScryerHistory(),
       getScryerDeletePreview("t1").catch(() => {}),
     ]);

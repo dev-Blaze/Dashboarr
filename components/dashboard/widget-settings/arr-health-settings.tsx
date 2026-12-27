@@ -26,7 +26,7 @@ export function ArrHealthSettings({ slotId }: WidgetSettingsComponentProps) {
     <View className="px-4 py-2 gap-5">
       <AutoHideToggle
         label="Hide when all healthy"
-        description="Hide this widget from the dashboard when Sonarr, Radarr, Prowlarr and Lidarr report no health issues"
+        description="Hide this widget from the dashboard when Sonarr, Radarr, Prowlarr, Lidarr and Scryer report no health issues"
         value={settings.hideWhenAllHealthy}
         onChange={(hideWhenAllHealthy) => update({ hideWhenAllHealthy })}
       />

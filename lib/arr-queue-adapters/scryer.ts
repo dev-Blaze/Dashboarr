@@ -75,6 +75,8 @@ export const scryerArrQueueAdapter: ArrQueueAdapter = {
 
   fetchWanted: (instanceId) => getScryerWantedCount(instanceId),
   wantedCount: (data) => data as number,
+  // To count, the server rebuilds the whole Missing list, at most once a minute.
+  wantedIntervalMs: 5 * 60_000,
 
   removeFromQueue: (instanceId, item) => removeScryerDownload(item.client!, instanceId),
   asyncRemoval: true,

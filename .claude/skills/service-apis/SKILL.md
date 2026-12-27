@@ -44,6 +44,9 @@ Notes:
   - **The queue is two roots.** `downloadQueuePage` holds only active downloads; importing and blocked items are in `downloadImport`, which needs the resolve-imports permission.
   - **An import has no event.** Its row leaves the queue, or turns `IMPORTED_SEEDING` and stays while it seeds. The server reads its clients every 10 s.
   - **`deleteDownload` only queues the removal** and always answers `removed: false`.
+  - **Health is `jobRuns(jobKey: HEALTH_CHECKS).summaryJson`** (untyped JSON, refreshed every 6 h, needs Manage System Settings). Never batch it with `storageRoots`: the rights differ.
+  - **`storageRoots` is one row per library root,** not per disk.
+  - **`wantedItems(wantedKind: MISSING)` is expensive to poll,** even with `limit: 0`: the server rebuilds the list from the whole library once a minute. The queue widget asks every 5 minutes.
   - **Automatic search needs `intent: AUTOMATIC`**, or a title that already has a file resolves to no targets.
   - **Image URLs are public and root-relative**, including any base path. Never append the key.
   - **API keys are refused on the WebSocket**, so there are no subscriptions.

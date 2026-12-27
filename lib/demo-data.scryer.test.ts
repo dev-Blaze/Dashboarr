@@ -14,6 +14,8 @@ jest.mock("@/store/config-store", () => ({
 import { scryerArrQueueAdapter } from "@/lib/arr-queue-adapters/scryer";
 import {
   scryerIsMissing,
+  toArrDiskSpace,
+  toArrHealthIssues,
   toScryerLibrary,
 } from "@/lib/scryer-normalize";
 import { toScryerReleases } from "@/lib/scryer-releases";
@@ -27,8 +29,10 @@ import {
   searchScryerReleases,
   getScryerEpisodes,
   getScryerFacets,
+  getScryerHealth,
   getScryerHistory,
   getScryerQueue,
+  getScryerStorage,
   getScryerTitle,
   getScryerTitles,
   removeScryerDownload,
@@ -79,6 +83,19 @@ describe("Scryer demo data", () => {
     await expect(setScryerMonitored("collectionId", "s", true)).resolves.not.toThrow();
     await expect(setScryerMonitored("episodeId", "e", true)).resolves.not.toThrow();
     await expect(searchScryer({ episodeId: "e" })).resolves.toBe(1);
+  });
+
+  it("serves a health warning and a failing indexer", async () => {
+    const issues = toArrHealthIssues(await getScryerHealth());
+    expect(issues.map((i) => [i.source, i.type])).toEqual([
+      ["DiskSpace", "warning"],
+      ["Indexer", "warning"],
+    ]);
+  });
+
+  it("serves two disks behind three libraries", async () => {
+    const disks = toArrDiskSpace(await getScryerStorage());
+    expect(disks.map((d) => d.label)).toEqual(["Movies, Series (/data/movies)", "Anime (/mnt/anime)"]);
   });
 
   it("serves the add flow", async () => {

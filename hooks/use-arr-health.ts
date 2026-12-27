@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useIsFocused } from "expo-router";
 import { useInstanceTarget } from "@/hooks/use-instance-target";
 import { useWorkspaceScopedInstances } from "@/hooks/use-workspace-instances";
 import { aggregateMultiInstanceState } from "@/lib/multi-instance-query";
@@ -45,7 +46,7 @@ interface ArrHealthTarget {
 }
 
 // Polls System > Health across the active workspace's Sonarr/Radarr/Prowlarr/
-// Lidarr instances and groups the actionable issues into per-kind sections for
+// Lidarr/Scryer instances and groups the actionable issues into per-kind sections for
 // the Health Alerts widget (issue #210). This is application-level health,
 // distinct from the connectivity probe in useServiceHealth (which drives the
 // status dot): an offline/errored instance yields no data here, so it
@@ -64,12 +65,16 @@ export function useArrHealthSections(): {
   const sonarr = useWorkspaceScopedInstances("sonarr", undefined);
   const prowlarr = useWorkspaceScopedInstances("prowlarr", undefined);
   const lidarr = useWorkspaceScopedInstances("lidarr", undefined);
+  const scryer = useWorkspaceScopedInstances("scryer", undefined);
+  // Scryer only: nothing is asked of it while the screen is hidden.
+  const focused = useIsFocused();
 
   const targets: ArrHealthTarget[] = [
     ...radarr.map((i) => ({ kind: "radarr" as const, instanceId: i.id, instanceName: i.name })),
     ...sonarr.map((i) => ({ kind: "sonarr" as const, instanceId: i.id, instanceName: i.name })),
     ...prowlarr.map((i) => ({ kind: "prowlarr" as const, instanceId: i.id, instanceName: i.name })),
     ...lidarr.map((i) => ({ kind: "lidarr" as const, instanceId: i.id, instanceName: i.name })),
+    ...scryer.map((i) => ({ kind: "scryer" as const, instanceId: i.id, instanceName: i.name })),
   ];
 
   const queries = useQueries({
@@ -77,6 +82,7 @@ export function useArrHealthSections(): {
       queryKey: [t.kind, t.instanceId, "health"],
       queryFn: () => getArrHealth(t.kind, t.instanceId),
       refetchInterval: POLLING_INTERVALS.serviceHealth,
+      enabled: t.kind !== "scryer" || focused,
     })),
   });
 
@@ -162,10 +168,13 @@ export function useArrInstanceHealth(
   instanceId?: string,
 ) {
   const { instanceId: id, enabled } = useInstanceTarget(serviceId, instanceId);
+  const focused = useIsFocused();
   return useQuery({
     queryKey: [serviceId, id, "health"],
     queryFn: () => getArrHealth(serviceId, id ?? undefined),
+    // The banner remounts with every segment of a service screen: no extra fetch.
+    staleTime: POLLING_INTERVALS.serviceHealth,
     refetchInterval: POLLING_INTERVALS.serviceHealth,
-    enabled: enabled && !!id,
+    enabled: enabled && !!id && (serviceId !== "scryer" || focused),
   });
 }

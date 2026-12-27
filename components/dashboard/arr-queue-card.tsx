@@ -1,5 +1,5 @@
 import { ScrollView } from "react-native";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { useQueries } from "@tanstack/react-query";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -41,11 +41,16 @@ export function ArrQueueCard({ slotId, adapter }: Props) {
     settings.instanceIds,
   );
 
+  // Scryer only: nothing is asked of it while the dashboard is hidden.
+  const focused = useIsFocused();
+  const enabled = adapter.serviceId !== "scryer" || focused;
+
   const queueQueries = useQueries({
     queries: instances.map((inst) => ({
       queryKey: adapter.queueQueryKey(inst.id),
       queryFn: () => adapter.fetchQueue(inst.id),
       refetchInterval: POLLING_INTERVALS.queue,
+      enabled,
     })),
   });
 
@@ -53,7 +58,10 @@ export function ArrQueueCard({ slotId, adapter }: Props) {
     queries: instances.map((inst) => ({
       queryKey: adapter.wantedQueryKey(inst.id),
       queryFn: () => adapter.fetchWanted(inst.id),
-      refetchInterval: POLLING_INTERVALS.queue,
+      refetchInterval: adapter.wantedIntervalMs ?? POLLING_INTERVALS.queue,
+      // A slow count is slow because it is expensive: no extra fetch on return.
+      ...(adapter.wantedIntervalMs ? { staleTime: adapter.wantedIntervalMs } : {}),
+      enabled,
     })),
   });
 

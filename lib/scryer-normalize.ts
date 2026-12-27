@@ -1,5 +1,5 @@
 import { BAR_KIND_COLOR } from "@/lib/arr-poster-status";
-import type { RatingsBundle } from "@/lib/types";
+import type { ArrDiskSpace, RatingsBundle } from "@/lib/types";
 import { formatBytes, formatEpisodeCode, formatRuntime } from "@/lib/utils";
 import type { MediaStat } from "@/components/common/media-stats-strip";
 import type { BadgeVariant } from "@/components/ui/badge";
@@ -11,12 +11,15 @@ import type {
   ScryerEpisode,
   ScryerExternalId,
   ScryerFacet,
+  ScryerHealth,
   ScryerMetadata,
   ScryerMonitorType,
+  ScryerStorageRoot,
   ScryerTitle,
   ScryerTitleDetail,
   ScryerTitles,
 } from "@/services/scryer-api";
+import type { ArrHealthIssue } from "@/services/arr-health";
 import type { ScryerSortKey } from "@/store/sort-store";
 
 /** The title screen. `facet`, when known, saves a series its file list. */
@@ -343,4 +346,53 @@ export function scryerPosterStatus(i: ScryerItem): PosterStatus {
       ? (i.episodes.onDisk / i.episodes.expected) * 100
       : undefined,
   };
+}
+
+/**
+ * The server's last health checks (up to 6 h old, and naming no indexer) plus
+ * one live issue for the indexers that are failing now.
+ */
+export function toArrHealthIssues({ jobRuns, indexers }: ScryerHealth): ArrHealthIssue[] {
+  // A run in progress comes first, without a summary.
+  const summary = jobRuns.find((r) => r.summaryJson)?.summaryJson as { checks?: unknown };
+  const checks: unknown[] = Array.isArray(summary?.checks) ? summary.checks : [];
+  const enabled = indexers.filter((i) => i.isEnabled);
+  const failing = enabled.filter((i) => i.lastErrorMessage);
+
+  const issues = checks.flatMap((check): ArrHealthIssue[] => {
+    const { source, status, message } = (check ?? {}) as Record<string, unknown>;
+    if (typeof source !== "string" || typeof message !== "string" || status === "ok") return [];
+    // The stored indexer check can contradict the live list.
+    if (source === "Indexer" && enabled.length) return [];
+    return [{ source, type: status === "error" ? "error" : "warning", message }];
+  });
+  if (failing.length) {
+    issues.push({
+      source: "Indexer",
+      type: failing.length === enabled.length ? "error" : "warning",
+      message: failing.map((i) => `${i.name}: ${i.lastErrorMessage}`).join("\n"),
+    });
+  }
+  return issues;
+}
+
+// Each root is measured on its own, so writes in between move the used bytes.
+const SAME_DISK_DRIFT = 64 * 1024 ** 2;
+
+/** One row per disk, named after the libraries on it. Unmeasured roots are dropped. */
+export function toArrDiskSpace(roots: readonly ScryerStorageRoot[]): ArrDiskSpace[] {
+  const disks: { path: string; names: Set<string>; used: number; total: number }[] = [];
+  for (const root of [...roots].sort((a, b) => a.path.localeCompare(b.path))) {
+    const { usedBytes: used, totalBytes: total } = root;
+    if (used == null || !total) continue;
+    const disk = disks.find((d) => d.total === total && Math.abs(d.used - used) < SAME_DISK_DRIFT);
+    if (disk) disk.names.add(root.libraryName);
+    else disks.push({ path: root.path, names: new Set([root.libraryName]), used, total });
+  }
+  return disks.map(({ path, names, used, total }) => ({
+    path,
+    label: `${[...names].join(", ")} (${path})`,
+    freeSpace: total - used,
+    totalSpace: total,
+  }));
 }
