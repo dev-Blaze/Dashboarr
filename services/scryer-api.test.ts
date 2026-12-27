@@ -28,6 +28,7 @@ import {
   getScryerHistory,
   getScryerQueue,
   getScryerStorage,
+  getScryerSubtitles,
   getScryerTitle,
   getScryerTitles,
   getScryerWanted,
@@ -150,7 +151,7 @@ describe("scryer-api", () => {
     await getScryerTitles("ANIME", "i1");
     expect(sent().variables).toEqual({ facet: "ANIME", limit: 10000 });
     // Per-title lookups and the server's 30/min search bucket stay out of lists.
-    expect(sent().query).not.toMatch(/movieAvailability|totalCount|searchMetadata/);
+    expect(sent().query).not.toMatch(/movieAvailability|totalCount|searchMetadata|externalSubtitles/);
   });
 
   it("returns the viewable facets", async () => {
@@ -263,6 +264,14 @@ describe("scryer-api", () => {
     await expect(run()).rejects.toMatchObject({ status: 403 });
   });
 
+  it("reads subtitle files on their own, and throws when refused", async () => {
+    mockRequest.mockResolvedValue({ data: { externalSubtitles: [] } });
+    await expect(getScryerSubtitles("t1", "i1")).resolves.toEqual([]);
+    expect(sent().variables).toEqual({ titleId: "t1" });
+    mockRequest.mockResolvedValue({ errors: [{ extensions: { code: "UNAUTHORIZED" } }] });
+    await expect(getScryerSubtitles("t1")).rejects.toMatchObject({ status: 403 });
+  });
+
   it("asks for a date range without the 0.24-only filter", async () => {
     mockRequest.mockResolvedValue({ data: { calendarEpisodes: [] } });
     await expect(getScryerCalendar("2026-12-01", "2026-12-31", "i1")).resolves.toEqual([]);
@@ -370,7 +379,7 @@ describe("scryer-api", () => {
       getScryerDeletePreview("t1").catch(() => {}),
     ]);
     for (const [, , options] of mockRequest.mock.calls) {
-      expect(options.body).not.toMatch(/searchMetadata|searchReleases/);
+      expect(options.body).not.toMatch(/searchMetadata|searchReleases|externalSubtitles/);
     }
   });
 

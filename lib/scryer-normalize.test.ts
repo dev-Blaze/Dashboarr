@@ -10,6 +10,7 @@ import {
   scryerExternalIds,
   scryerFooter,
   scryerIsMissing,
+  scryerLanguages,
   scryerPosterStatus,
   scryerRatings,
   scryerStatusBadge,
@@ -48,6 +49,7 @@ const episode = (state: string, airDate: string | null): ScryerEpisode => ({
   airDate,
   monitored: true,
   mediaAvailability: { state, primaryQualityLabel: null },
+  mediaFiles: [],
 });
 
 const detail = (over: Partial<ScryerTitleDetail>) =>
@@ -154,6 +156,41 @@ describe("media requests", () => {
     expect(scryerCanApprove(request({ decision: { shaping: { leaseDays: null } } }))).toBe(true);
     expect(scryerCanApprove(request({ decision: { shaping: { monitor: { value: "ALL" } } } }))).toBe(false);
     expect(scryerCanApprove(request({ requestedQualityProfileId: null }))).toBe(false);
+  });
+});
+
+describe("scryerLanguages", () => {
+  const file = (id: string, audio: string[], subs: (string | null)[]) => ({
+    id,
+    audioLanguages: audio,
+    subtitleStreams: subs.map((language) => ({ language, forced: false })),
+  });
+  const beside = (mediaFileId: string, language: string, hearingImpaired = false) => ({
+    mediaFileId,
+    language,
+    forced: false,
+    hearingImpaired,
+  });
+  const chips = (l: ReturnType<typeof scryerLanguages>) =>
+    l?.subtitles?.map((c) => `${c.code2}${c.hi ? "+hi" : ""} ${c.state}`);
+
+  it("merges every file, a subtitle file beating the same embedded language", () => {
+    const l = scryerLanguages(
+      [file("a", ["eng", "und"], ["eng", "und", null]), file("b", ["eng", "jpn"], ["fra"])],
+      [beside("b", "en"), beside("a", "de", true), beside("other", "es")],
+    );
+    expect(l?.audio.map((a) => a.code2)).toEqual(["en", "ja"]);
+    expect(chips(l)).toEqual(["de+hi present", "en present", "fr embedded"]);
+  });
+
+  it("claims no subtitles only once the files are known", () => {
+    expect(chips(scryerLanguages([file("a", [], [])], []))).toEqual([]);
+    expect(chips(scryerLanguages([file("a", [], [])], undefined))).toBeUndefined();
+    expect(chips(scryerLanguages([file("a", [], ["eng"])], undefined))).toEqual(["en embedded"]);
+  });
+
+  it("is nothing without a file", () => {
+    expect(scryerLanguages([], [beside("a", "en")])).toBeNull();
   });
 });
 

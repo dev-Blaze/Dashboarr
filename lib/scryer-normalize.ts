@@ -1,4 +1,12 @@
 import { BAR_KIND_COLOR } from "@/lib/arr-poster-status";
+import { normalizeLanguage } from "@/lib/language-codes";
+import {
+  buildAudioTags,
+  buildSubtitleChips,
+  type AudioTag,
+  type SubtitleChip,
+  type SubtitleRow,
+} from "@/lib/subtitle-model";
 import type { ArrDiskSpace, RatingsBundle } from "@/lib/types";
 import { formatBytes, formatEpisodeCode, formatRuntime, formatTimeAgo } from "@/lib/utils";
 import type { MediaStat } from "@/components/common/media-stats-strip";
@@ -10,6 +18,7 @@ import type {
   ScryerDeletePreview,
   ScryerEpisode,
   ScryerExternalId,
+  ScryerExternalSubtitle,
   ScryerFacet,
   ScryerHealth,
   ScryerMetadata,
@@ -19,6 +28,7 @@ import type {
   ScryerTitle,
   ScryerTitleDetail,
   ScryerTitles,
+  ScryerTracks,
   ScryerWantedItem,
 } from "@/services/scryer-api";
 import type { ArrHealthIssue } from "@/services/arr-health";
@@ -224,6 +234,37 @@ export function scryerCanApprove(r: ScryerRequest): boolean {
 export function scryerWantedEpisode(i: ScryerWantedItem): string {
   const code = scryerEpisodeCode(i.seasonNumber, i.episodeNumber);
   return [code, i.episode?.title].filter(Boolean).join(" · ") || "Movie";
+}
+
+/**
+ * LanguageLines' props for one movie or episode, or null without a file.
+ * `external` is undefined while loading or after a failure: then `subtitles`
+ * is undefined unless the file has its own, so nothing claims there are none.
+ */
+export function scryerLanguages(
+  files: readonly ScryerTracks[],
+  external: readonly ScryerExternalSubtitle[] | undefined,
+): { audio: AudioTag[]; subtitles: SubtitleChip[] | undefined } | null {
+  if (!files.length) return null;
+  const ids = new Set(files.map((f) => f.id));
+  const tracks = [
+    ...files
+      .flatMap((f) => f.subtitleStreams)
+      .map((s) => ({ ...s, hi: false, state: "embedded" as const })),
+    ...(external ?? [])
+      .filter((s) => ids.has(s.mediaFileId))
+      .map((s) => ({ ...s, hi: s.hearingImpaired, state: "present" as const })),
+  ];
+  // shortcut: an untagged subtitle is left out, as everywhere else in the app;
+  // show a "?" chip if files with only such tracks turn up.
+  const rows = tracks.flatMap(({ language, forced, hi, state }): SubtitleRow[] => {
+    const l = normalizeLanguage(language);
+    return l ? [{ key: "", code2: l.code2, name: l.name, forced, hi, state }] : [];
+  });
+  return {
+    audio: buildAudioTags(files.flatMap((f) => f.audioLanguages).join("/")),
+    subtitles: rows.length || external ? buildSubtitleChips(rows) : undefined,
+  };
 }
 
 /** Availability of one episode in words. `today` is a local YYYY-MM-DD. */

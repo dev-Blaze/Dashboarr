@@ -56,15 +56,29 @@ export interface ScryerTitleDetail {
   ratings: { externalRatings: { source: string; normalized: number; url: string }[] };
   collections: ScryerCollection[];
   // Left out for a series: one row per episode file, and nothing shows them.
-  mediaFiles?: {
-    id: string;
+  mediaFiles?: (ScryerTracks & {
     filePath: string;
     sizeBytes: number;
     resolution: string | null;
     sourceType: string | null;
     videoCodec: string | null;
     audioCodec: string | null;
-  }[];
+  })[];
+}
+
+/** What the server found inside one video file. */
+export interface ScryerTracks {
+  id: string;
+  audioLanguages: string[];
+  subtitleStreams: { language: string | null; forced: boolean }[];
+}
+
+/** A subtitle file beside a video. */
+export interface ScryerExternalSubtitle {
+  mediaFileId: string;
+  language: string;
+  forced: boolean;
+  hearingImpaired: boolean;
 }
 
 export interface ScryerCollection {
@@ -84,6 +98,7 @@ export interface ScryerEpisode {
   airDate: string | null;
   monitored: boolean;
   mediaAvailability: { state: string; primaryQualityLabel: string | null };
+  mediaFiles: ScryerTracks[];
 }
 
 export interface ScryerQueueRow {
@@ -360,6 +375,7 @@ const TITLE_QUERY = `query ScryerTitle($id: ID!, $files: Boolean!) {
     collections { id collectionType collectionIndex label monitored episodesOnDisk episodesExpected }
     mediaFiles @include(if: $files) {
       id filePath sizeBytes resolution sourceType videoCodec audioCodec
+      audioLanguages subtitleStreams { language forced }
     }
   }
 }`;
@@ -370,8 +386,15 @@ const SEASON_QUERY = `query ScryerSeason($collectionId: ID!) {
     episodes {
       id episodeNumber title airDate monitored
       mediaAvailability { state primaryQualityLabel }
+      mediaFiles { id audioLanguages subtitleStreams { language forced } }
     }
   }
+}`;
+
+// In the 30/min search budget, like searching: never merge it into a document
+// that loads with a screen.
+const SUBTITLES_QUERY = `query ScryerSubtitles($titleId: ID!) {
+  externalSubtitles(titleId: $titleId) { mediaFileId language forced hearingImpaired }
 }`;
 
 // No `filter` argument: 0.23 lacks it and would refuse the whole document.
@@ -875,6 +898,11 @@ export async function getScryerCalendar(startDate: string, endDate: string, inst
         compareNumbers(a.episodeNumber, b.episodeNumber)
       : a.titleName.localeCompare(b.titleName) || a.titleId.localeCompare(b.titleId),
   );
+}
+
+/** Every subtitle file of a title, all episodes included. Refused without View. */
+export function getScryerSubtitles(titleId: string, instanceId?: string) {
+  return readRoot<ScryerExternalSubtitle[]>(SUBTITLES_QUERY, { titleId }, instanceId);
 }
 
 export function getScryerHealth(instanceId?: string): Promise<ScryerHealth> {

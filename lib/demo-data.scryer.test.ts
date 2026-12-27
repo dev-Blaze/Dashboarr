@@ -17,6 +17,7 @@ import { toScryerCalendar } from "@/lib/scryer-calendar";
 import {
   scryerCanApprove,
   scryerIsMissing,
+  scryerLanguages,
   scryerWantedEpisode,
   toArrDiskSpace,
   toArrHealthIssues,
@@ -42,6 +43,7 @@ import {
   getScryerHistory,
   getScryerQueue,
   getScryerStorage,
+  getScryerSubtitles,
   getScryerTitle,
   getScryerTitles,
   getScryerWanted,
@@ -109,6 +111,15 @@ describe("Scryer demo data", () => {
     await expect(approveScryerRequest("demo-request-2", "1080p")).resolves.toBeNull();
     await expect(dismissScryerRequest("demo-request-3")).resolves.not.toThrow();
     expect((await getScryerRequests()).map((r) => r.id)).toEqual(["demo-request-1"]);
+  });
+
+  it("serves subtitles inside and beside a movie and an episode", async () => {
+    const states = async (files: Parameters<typeof scryerLanguages>[0], titleId: string) =>
+      scryerLanguages(files, await getScryerSubtitles(titleId))!.subtitles!.map((c) => c.state);
+    const movie = await getScryerTitle("demo-movie-1");
+    await expect(states(movie!.mediaFiles!, "demo-movie-1")).resolves.toEqual(["present", "embedded"]);
+    const [first] = await getScryerEpisodes("demo-series-1-s1");
+    await expect(states(first.mediaFiles, "demo-series-1")).resolves.toEqual(["present", "embedded"]);
   });
 
   it("serves a calendar of episodes and movies from today on", async () => {

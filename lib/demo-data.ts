@@ -3,6 +3,7 @@ import { getDateOffset } from "@/lib/utils";
 import type {
   ScryerCalendarRow,
   ScryerEpisode,
+  ScryerExternalSubtitle,
   ScryerHistoryEvent,
   ScryerMetadata,
   ScryerQueue,
@@ -4457,6 +4458,8 @@ function demoScryerDetail(id: string): ScryerTitleDetail | null {
                 sourceType: "WEB-DL",
                 videoCodec: "H.264",
                 audioCodec: "EAC3",
+                audioLanguages: ["eng", "jpn"],
+                subtitleStreams: [{ language: "eng", forced: false }],
               },
             ]
           : [],
@@ -4479,8 +4482,30 @@ function demoScryerEpisodes(collectionId: string): ScryerEpisode[] {
         state: onDisk ? "AVAILABLE" : "MISSING",
         primaryQualityLabel: onDisk ? "1080p" : null,
       },
+      mediaFiles: onDisk
+        ? [
+            {
+              id: `${collectionId}-e${n}-file`,
+              audioLanguages: ["jpn"],
+              subtitleStreams: [{ language: "eng", forced: false }],
+            },
+          ]
+        : [],
     };
   });
+}
+
+// One file beside a movie's video, or beside a series' first episode.
+function demoScryerSubtitles(titleId: string): ScryerExternalSubtitle[] {
+  const episodeId = titleId.startsWith("demo-movie") ? null : `${titleId}-s1-e1`;
+  return [
+    {
+      mediaFileId: `${episodeId ?? titleId}-file`,
+      language: "deu",
+      forced: false,
+      hearingImpaired: false,
+    },
+  ];
 }
 
 // [title id, season, episode]; a movie has neither.
@@ -5322,6 +5347,10 @@ export function getDemoResponse(
           return { data: { triggerAcquisitionSearch: { id: "demo-job", total: 1 } } };
         case "ScryerTitle":
           return { data: { title: demoScryerDetail(request.variables?.id ?? "") } };
+        case "ScryerSubtitles":
+          return {
+            data: { externalSubtitles: demoScryerSubtitles(request.variables?.titleId ?? "") },
+          };
         case "ScryerSeason": {
           const id = request.variables?.collectionId ?? "";
           return { data: { collectionById: { id, episodes: demoScryerEpisodes(id) } } };

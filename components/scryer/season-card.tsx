@@ -2,6 +2,7 @@ import { Pressable, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 import { Bookmark, Search, UserSearch } from "lucide-react-native";
 import { ErrorBanner } from "@/components/common/error-banner";
+import { LanguageLines } from "@/components/subtitles/language-lines";
 import { CollapsibleCard } from "@/components/ui/collapsible-card";
 import { Icon } from "@/components/ui/icon";
 import { ProgressBar } from "@/components/ui/progress-bar";
@@ -10,11 +11,13 @@ import {
   useScryerAutoSearch,
   useScryerChildMonitor,
   useScryerEpisodes,
+  useScryerSubtitles,
 } from "@/hooks/use-scryer";
 import { lightHaptic } from "@/lib/haptics";
 import {
   collectionLabel,
   episodeState,
+  scryerLanguages,
   seasonNumberOf,
   sortNumerically,
 } from "@/lib/scryer-normalize";
@@ -94,6 +97,7 @@ export function ScryerSeasonCard({
     >
       {/* Mounted only while expanded, so episodes load on demand. */}
       <EpisodeList
+        titleId={title.id}
         collectionId={season.id}
         seasonNumber={number}
         instanceId={instanceId}
@@ -106,6 +110,7 @@ export function ScryerSeasonCard({
 }
 
 function EpisodeList({
+  titleId,
   collectionId,
   seasonNumber,
   instanceId,
@@ -113,6 +118,7 @@ function EpisodeList({
   autoSearch,
   openReleases,
 }: {
+  titleId: string;
   collectionId: string;
   seasonNumber: number | null;
   instanceId?: string;
@@ -121,6 +127,12 @@ function EpisodeList({
   openReleases: (seasonNumber: number, episode?: string) => void;
 }) {
   const { data, isLoading, error } = useScryerEpisodes(collectionId, instanceId);
+  // Costs search budget: only once an episode here has a file.
+  const subtitles = useScryerSubtitles(
+    titleId,
+    instanceId,
+    !!data?.some((e) => e.mediaFiles.length),
+  );
   const today = localDateKey();
 
   if (isLoading) return <SkeletonCardContent rows={3} />;
@@ -131,8 +143,12 @@ function EpisodeList({
 
   return (
     <View className="mt-2">
+      {subtitles.isError ? (
+        <Text className="text-zinc-500 text-xs mb-2">Couldn't load subtitle files</Text>
+      ) : null}
       {sortNumerically(data, (e) => e.episodeNumber).map((e) => {
         const name = [e.episodeNumber, e.title].filter(Boolean).join(". ") || "Episode";
+        const languages = scryerLanguages(e.mediaFiles, subtitles.data);
         return (
           <View key={e.id} className="flex-row items-center gap-1 py-2 border-t border-border/60">
             <View className="flex-1">
@@ -142,6 +158,7 @@ function EpisodeList({
               <Text className="text-zinc-500 text-xs mt-0.5" numberOfLines={1}>
                 {[e.airDate, episodeState(e, today)].filter(Boolean).join(" · ")}
               </Text>
+              {languages ? <LanguageLines {...languages} stacked /> : null}
             </View>
             <MonitorButton
               monitored={e.monitored}

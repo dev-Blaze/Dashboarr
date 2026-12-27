@@ -20,6 +20,7 @@ import { MediaStatsStrip } from "@/components/common/media-stats-strip";
 import { usePullToRefresh } from "@/components/common/pull-to-refresh";
 import { ScreenWrapper } from "@/components/common/screen-wrapper";
 import { ScryerSeasonCard } from "@/components/scryer/season-card";
+import { LanguageLines } from "@/components/subtitles/language-lines";
 import { ActionSheet } from "@/components/ui/action-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
@@ -34,11 +35,13 @@ import {
   useScryerDeletePreview,
   useScryerImportRefresh,
   useScryerMonitor,
+  useScryerSubtitles,
   useScryerTitle,
 } from "@/hooks/use-scryer";
 import { useServiceImage } from "@/hooks/use-service-image";
 import {
   scryerDeleteConfirm,
+  scryerLanguages,
   scryerMetaLine,
   scryerRatings,
   scryerStats,
@@ -70,10 +73,17 @@ export default function ScryerTitleScreen() {
     withFiles && flow.isOpen("confirmDelete"),
     instanceId,
   );
+  // Costs search budget: a movie only once it has a file; seasons ask themselves.
+  const subtitles = useScryerSubtitles(
+    id,
+    instanceId,
+    title?.facet === "MOVIE" && !!title.mediaFiles?.length,
+  );
   const { instanceId: target } = useInstanceTarget("scryer", instanceId);
   const queryKeys = [
     ["scryer", target, "title", id],
     ["scryer", target, "season"],
+    ["scryer", target, "subtitles", id],
   ];
   const { refreshing, onRefresh } = usePullToRefresh(queryKeys);
   useScryerImportRefresh(queryKeys, id, instanceId);
@@ -203,6 +213,9 @@ export default function ScryerTitleScreen() {
           title.mediaFiles?.length ? (
             <View className="mb-5">
               <SectionLabel>File</SectionLabel>
+              {subtitles.isError ? (
+                <Text className="text-zinc-500 text-xs mb-2">Couldn't load subtitle files</Text>
+              ) : null}
               {title.mediaFiles.map((f) => (
                 <Card key={f.id} className="mb-2">
                   <Text className="text-zinc-200 text-sm">
@@ -213,6 +226,7 @@ export default function ScryerTitleScreen() {
                       .filter(Boolean)
                       .join(" · ")}
                   </Text>
+                  <LanguageLines {...scryerLanguages([f], subtitles.data)!} />
                 </Card>
               ))}
             </View>

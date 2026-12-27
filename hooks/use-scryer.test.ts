@@ -29,6 +29,7 @@ import {
   useScryerReleases,
   useScryerRequestAction,
   useScryerRequests,
+  useScryerSubtitles,
   useScryerTitle,
   useScryerWanted,
 } from "./use-scryer";
@@ -58,6 +59,7 @@ it("asks nothing while its screen is hidden", () => {
     useScryerLibrary("MOVIE"),
     useScryerTitle("t1"),
     useScryerEpisodes("s1"),
+    useScryerSubtitles("t1", undefined, true),
     useScryerHistory(),
     useScryerLookup("dune", "MOVIE"),
     useScryerFind("dune"),

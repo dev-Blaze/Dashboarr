@@ -25,6 +25,7 @@ import {
   getScryerHistory,
   getScryerQueue,
   getScryerRequests,
+  getScryerSubtitles,
   getScryerTitle,
   getScryerTitles,
   getScryerWanted,
@@ -123,6 +124,21 @@ export function useScryerEpisodes(collectionId: string, instanceId?: string) {
     queryKey: ["scryer", id, "season", collectionId],
     queryFn: () => getScryerEpisodes(collectionId, id ?? undefined),
     enabled: enabled && !!id,
+  });
+}
+
+/**
+ * Subtitle files of a title; one entry serves all its seasons. Costs search
+ * budget, so no poll and no retry. `open` holds it back until it is needed.
+ */
+export function useScryerSubtitles(titleId: string, instanceId: string | undefined, open: boolean) {
+  const { instanceId: id, enabled } = useScryerTarget(instanceId);
+  return useQuery({
+    queryKey: ["scryer", id, "subtitles", titleId],
+    queryFn: () => getScryerSubtitles(titleId, id ?? undefined),
+    enabled: enabled && !!id && open,
+    staleTime: LIBRARY_STALE_MS,
+    retry: false,
   });
 }
 
