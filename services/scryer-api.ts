@@ -30,6 +30,11 @@ export interface ScryerTitles {
   items: ScryerTitle[];
 }
 
+export type ScryerFoundTitle = Pick<
+  ScryerTitleDetail,
+  "id" | "facet" | "name" | "year" | "posterUrl"
+>;
+
 export interface ScryerTitleDetail {
   id: string;
   facet: ScryerFacet;
@@ -295,6 +300,11 @@ const LIBRARY_QUERY = `query ScryerLibrary($facet: MediaFacetValue!, $limit: Int
   }
 }`;
 
+// No facet: every one the key can view. totalCount would cost a second query.
+const FIND_QUERY = `query ScryerFind($query: String!) {
+  titles(query: $query, limit: 5) { items { id facet name year posterUrl } }
+}`;
+
 const MONITOR_MUTATION = `mutation ScryerMonitorTitle($input: SetTitleMonitoredInput!) {
   setTitleMonitored(input: $input) { id monitored }
 }`;
@@ -492,6 +502,16 @@ export async function getScryerFacets(instanceId?: string) {
 export function getScryerTitles(facet: ScryerFacet, instanceId?: string, signal?: AbortSignal) {
   const variables = { facet, limit: SCRYER_LIBRARY_LIMIT };
   return readRoot<ScryerTitles>(LIBRARY_QUERY, variables, instanceId, { signal, timeout: 30000 });
+}
+
+/** Titles already in Scryer, typos allowed. An empty query returns everything. */
+export async function findScryerTitles(
+  query: string,
+  instanceId?: string,
+  signal?: AbortSignal,
+): Promise<ScryerFoundTitle[]> {
+  type Found = { items: ScryerFoundTitle[] };
+  return (await readRoot<Found>(FIND_QUERY, { query }, instanceId, { signal })).items;
 }
 
 const MONITOR_MUTATIONS = {

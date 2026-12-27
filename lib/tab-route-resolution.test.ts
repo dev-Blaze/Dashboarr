@@ -129,6 +129,7 @@ describe("tab route resolution", () => {
     [at("plex", "plex"), "/plex/item/12345", "(plex)", "plex/item/[ratingKey]"],
     [at("plex", "plex", "item", "[ratingKey]"), "/plex/item/20002", "(plex)", "plex/item/[ratingKey]"],
     [at("calendar", "calendar"), "/scryer-title/abc?instanceId=s1", "(calendar)", "scryer-title/[id]"],
+    [at("dashboard", "search"), "/scryer/search?q=dune", "(dashboard)", "scryer/search"],
     [at("requests", "requests"), "/overseerr/discover-list", "(requests)", "overseerr/discover-list"],
   ])("from %j, %s stays in %s", (segments, href, group, leaf) => {
     const result = resolve(href, segments);
@@ -217,7 +218,7 @@ describe("tab route resolution", () => {
       });
       checked += 1;
     }
-    expect(checked).toBe(41);
+    expect(checked).toBe(42);
   });
 
   it("keeps a rewritten link in the Dashboard stack even from another tab", () => {

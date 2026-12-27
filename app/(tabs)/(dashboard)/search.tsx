@@ -10,6 +10,7 @@ import { useAttachedKinds } from "@/hooks/use-active-dashboard";
 import { hasSearchableKind } from "@/lib/global-search";
 import { RadarrSearchSection } from "@/components/search/radarr-search-section";
 import { SonarrSearchSection } from "@/components/search/sonarr-search-section";
+import { ScryerSearchSection } from "@/components/search/scryer-search-section";
 import { LidarrSearchSection } from "@/components/search/lidarr-search-section";
 import { BinderySearchSection } from "@/components/search/bindery-search-section";
 import { OverseerrSearchSection } from "@/components/search/overseerr-search-section";
@@ -35,6 +36,7 @@ export default function GlobalSearchScreen() {
 
   const hasRadarr = attachedKinds.has("radarr");
   const hasSonarr = attachedKinds.has("sonarr");
+  const hasScryer = attachedKinds.has("scryer");
   const hasLidarr = attachedKinds.has("lidarr");
   const hasBindery = attachedKinds.has("bindery");
   const hasOverseerr = attachedKinds.has("overseerr");
@@ -62,7 +64,7 @@ export default function GlobalSearchScreen() {
         <EmptyState
           icon={<Icon icon={Search} size={32} color="#71717a" />}
           title="No searchable services"
-          message="Attach Radarr, Sonarr, Lidarr, Bindery, Seerr, Prowlarr, Jackett, NZBHydra2, or Navidrome to this dashboard to search them here."
+          message="Attach Radarr, Sonarr, Lidarr, Bindery, Seerr, Prowlarr, Jackett, NZBHydra2, Navidrome, or Scryer to this dashboard to search them here."
         />
       ) : !active ? (
         <EmptyState
@@ -76,6 +78,7 @@ export default function GlobalSearchScreen() {
               the keystroke and they debounce their own lookup (#304). */}
           {hasRadarr && <RadarrSearchSection query={trimmed} />}
           {hasSonarr && <SonarrSearchSection query={trimmed} />}
+          {hasScryer && <ScryerSearchSection query={debounced} />}
           {hasLidarr && <LidarrSearchSection query={trimmed} />}
           {hasBindery && <BinderySearchSection query={trimmed} />}
           {hasOverseerr && <OverseerrSearchSection query={debounced} />}

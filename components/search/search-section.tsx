@@ -24,6 +24,8 @@ interface SearchSectionProps {
   defaultExpanded?: boolean;
   /** The (preview-capped) result rows. */
   children?: ReactNode;
+  /** Shown under the results, matches or not. */
+  footer?: ReactNode;
 }
 
 /**
@@ -45,6 +47,7 @@ export function SearchSection({
   onShowAll,
   defaultExpanded = true,
   children,
+  footer,
 }: SearchSectionProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const settledEmpty = !isLoading && !isError && total === 0;
@@ -91,6 +94,7 @@ export function SearchSection({
               )}
             </>
           )}
+          {footer}
         </View>
       )}
     </View>

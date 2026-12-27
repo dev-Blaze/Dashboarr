@@ -24,6 +24,7 @@ import { toScryerReleases } from "@/lib/scryer-releases";
 import {
   addScryerTitle,
   deleteScryerTitle,
+  findScryerTitles,
   getScryerAddOptions,
   getScryerCalendar,
   getScryerDeletePreview,
@@ -92,6 +93,11 @@ describe("Scryer demo data", () => {
     const items = toScryerCalendar(await getScryerCalendar("a", "b"), "demo");
     expect(items.map((i) => i.kind)).toEqual(["episode", "episode", "movie"]);
     expect(items.every((i) => i.date >= getDateOffset(0))).toBe(true);
+  });
+
+  it("finds titles by name across facets", async () => {
+    await expect(findScryerTitles("lantern")).resolves.toMatchObject([{ id: "demo-series-1" }]);
+    await expect(findScryerTitles("zzz")).resolves.toEqual([]);
   });
 
   it("serves a health warning and a failing indexer", async () => {

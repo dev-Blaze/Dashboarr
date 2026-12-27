@@ -806,7 +806,7 @@
           <li><strong>Glances</strong> (headed "Server"): CPU, Memory, GPU, Disks, Disk I/O, Network and Containers cards. Containers are read-only here.</li>
           <li><strong>unRAID</strong>: Array, Pools, Unassigned and Containers, with Start, Restart and Stop actions per container. Disks also show live read/write rates once you pair a Glances instance under Disk activity in the unRAID instance editor.</li>
           <li><strong>TrueNAS</strong> shows system information and the health and capacity of imported ZFS pools. The app reads this information directly from TrueNAS.</li>
-          <li><strong>Scryer</strong>: Movies, Series and Anime libraries with search and filters, a download queue with pause, resume and remove, and history. A title opens its details, where you can monitor, search automatically or pick a release, and delete it. Use the add button to find new titles. The key only reaches what its account can: the queue and Disk Space need rights to manage titles or a library (or admin settings rights), and calendar only libraries you can view. Health Alerts needs <strong>Manage System Settings</strong>; without it Scryer shows as healthy. Scryer refreshes its own health checks only every 6 hours; failing indexers are read live.</li>
+          <li><strong>Scryer</strong>: Movies, Series and Anime libraries with search and filters, a download queue with pause, resume and remove, and history. A title opens its details, where you can monitor, search automatically or pick a release, and delete it. Use the add button to find new titles. The key only reaches what its account can: the queue and Disk Space need rights to manage titles or a library (or admin settings rights), and calendar and search only libraries you can view. Health Alerts needs <strong>Manage System Settings</strong>; without it Scryer shows as healthy. Scryer refreshes its own health checks only every 6 hours; failing indexers are read live.</li>
           <li><strong>Tdarr</strong>: Server status, Library stats (Tdarr score, health-check score, space saved), Nodes with per-node pause/resume and per-worker Cancel/Kill, a Libraries list with per-library <strong>Find New</strong> and <strong>Fresh Scan</strong> actions, and a file search across every library.</li>
           <li><strong>Autobrr</strong>: push stats, a searchable release feed with approved/rejected/error badges and per-action retry, filter enable toggles, and IRC network health with per-network restart.</li>
           <li><strong>Cleanuparr</strong>: strike/removal/cleanup stats over a selectable 24h/7d/30d window, scheduled jobs with run-now buttons, health of its connected download clients and *arr instances, and a filterable event feed.</li>
@@ -859,8 +859,8 @@
         <h3>Global search</h3>
         <p>
           The magnifier in the Dashboard header opens <strong>Search</strong>. It needs two characters
-          and covers <strong>Radarr, Sonarr, Lidarr, Seerr, Prowlarr, Jackett, NZBHydra2 and Navidrome</strong>, grouped into
-          Movies, TV Shows, Music, Requests, Library and Releases. Each section loads independently, so a slow
+          and covers <strong>Radarr, Sonarr, Lidarr, Seerr, Prowlarr, Jackett, NZBHydra2, Navidrome and Scryer</strong>, grouped into
+          Movies, TV Shows, Movies &amp; TV (Scryer: titles you already have, plus <strong>Find new titles</strong>), Music, Requests, Library and Releases. Each section loads independently, so a slow
           indexer search never blocks the rest. Plex, Jellyfin and Emby library search is not included,
           and the magnifier is hidden entirely when none of those services is attached.
         </p>

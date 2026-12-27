@@ -5242,6 +5242,7 @@ export function getDemoResponse(
             variables?: {
               facet?: string;
               type?: string;
+              query?: string;
               id?: string;
               titleId?: string;
               collectionId?: string;
@@ -5252,6 +5253,14 @@ export function getDemoResponse(
       switch (/^\s*(?:query|mutation)\s+(\w+)/.exec(request.query)?.[1]) {
         case "ScryerFacets":
           return { data: { instanceFeatures: { viewableFacets: ["MOVIE", "SERIES", "ANIME"] } } };
+        case "ScryerFind": {
+          const q = request.variables?.query?.toLowerCase() ?? "";
+          const items = Object.values(DEMO_SCRYER_TITLES)
+            .flat()
+            .filter((t) => t.name.toLowerCase().includes(q))
+            .slice(0, 5);
+          return { data: { titles: { items } } };
+        }
         case "ScryerLibrary":
           return {
             data: {

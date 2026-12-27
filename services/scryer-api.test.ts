@@ -10,6 +10,7 @@ import { serviceRequest } from "@/lib/http-client";
 import {
   addScryerTitle,
   deleteScryerTitle,
+  findScryerTitles,
   getScryerAddOptions,
   getScryerCalendar,
   getScryerDeletePreview,
@@ -257,6 +258,13 @@ describe("scryer-api", () => {
     ]);
   });
 
+  it("finds titles with one lean query", async () => {
+    mockRequest.mockResolvedValue({ data: { titles: { items: [] } } });
+    await expect(findScryerTitles("dune", "i1")).resolves.toEqual([]);
+    expect(sent().variables).toEqual({ query: "dune" });
+    expect(sent().query).not.toContain("totalCount");
+  });
+
   it("reads the health job and the indexers in one request", async () => {
     mockRequest.mockResolvedValue({ data: { jobRuns: [], indexers: [] } });
     await getScryerHealth("i1");
@@ -308,6 +316,7 @@ describe("scryer-api", () => {
     mockRequest.mockResolvedValue({ data: { titleHistory: { items: [] } } });
     await Promise.all([
       getScryerTitle("t1"),
+      findScryerTitles("dune").catch(() => {}),
       getScryerCalendar("a", "b").catch(() => {}),
       getScryerQueue(),
       getScryerWantedCount().catch(() => {}),

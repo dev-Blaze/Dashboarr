@@ -12,6 +12,7 @@ import { POLLING_INTERVALS } from "@/lib/constants";
 import {
   addScryerTitle,
   deleteScryerTitle,
+  findScryerTitles,
   getScryerAddOptions,
   getScryerDeletePreview,
   grabScryerRelease,
@@ -71,9 +72,9 @@ function patchTitleRow(
   query.setState({ data: { ...data, items } });
 }
 
-// The title screen opens over the calendar.
+// The title screen opens over these.
 function refreshTitleLists(queryClient: QueryClient, instanceId: string | null) {
-  for (const list of ["calendar"]) {
+  for (const list of ["find", "calendar"]) {
     queryClient.invalidateQueries({ queryKey: ["scryer", instanceId, list] });
   }
 }
@@ -243,6 +244,20 @@ export function useScryerLookup(query: string, facet: ScryerFacet) {
     // 30 searches a minute per client IP: cache and do not retry.
     staleTime: LIBRARY_STALE_MS,
     retry: false,
+  });
+}
+
+/** Global search over the titles already there. `query` must already be debounced. */
+export function useScryerFind(query: string) {
+  const { instanceId: id, enabled } = useScryerTarget();
+  const term = query.trim();
+  return useQuery({
+    queryKey: ["scryer", id, "find", term],
+    queryFn: ({ signal }) => findScryerTitles(term, id ?? undefined, signal),
+    // Never empty: the server reads that as no filter.
+    enabled: enabled && !!id && term.length >= 2,
+    placeholderData: (previous, last) => (last?.queryKey[1] === id ? previous : undefined),
+    staleTime: LIBRARY_STALE_MS,
   });
 }
 

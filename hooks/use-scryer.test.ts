@@ -20,6 +20,7 @@ import {
   useScryerDelete,
   useScryerEpisodes,
   useScryerFacets,
+  useScryerFind,
   useScryerHistory,
   useScryerLibrary,
   useScryerLookup,
@@ -56,6 +57,7 @@ it("asks nothing while its screen is hidden", () => {
     useScryerEpisodes("s1"),
     useScryerHistory(),
     useScryerLookup("dune", "MOVIE"),
+    useScryerFind("dune"),
     useScryerReleases({ titleId: "t1" }),
   ];
   expect(hooks.map((hook) => options(hook).enabled)).toEqual(hooks.map(() => false));
@@ -104,6 +106,16 @@ it("keeps lookup rows only for the same instance and facet", () => {
   expect(placeholderData("rows", from("i1", "MOVIE"))).toBe("rows");
   expect(placeholderData("rows", from("i2", "MOVIE"))).toBeUndefined();
   expect(placeholderData("rows", from("i1", "SERIES"))).toBeUndefined();
+});
+
+it("never searches with a blank or one-letter query", () => {
+  const enabled = (query: string) => options(useScryerFind(query)).enabled;
+  expect([enabled(""), enabled("   "), enabled(" a "), enabled("du")]).toEqual([
+    false,
+    false,
+    false,
+    true,
+  ]);
 });
 
 it("reloads the calendar after a title action", async () => {
