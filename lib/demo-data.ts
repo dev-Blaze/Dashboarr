@@ -7,6 +7,7 @@ import type {
   ScryerMetadata,
   ScryerQueue,
   ScryerReleaseResult,
+  ScryerRequest,
   ScryerQueueRow,
   ScryerTitle,
   ScryerTitleDetail,
@@ -4500,6 +4501,31 @@ function demoScryerWanted(kind: string): ScryerWantedItem[] {
   }));
 }
 
+// The first has a rule's suggestion, so it cannot be approved from the app.
+// Approved and dismissed demo requests stay gone until the app restarts.
+const demoScryerResolved = new Set<string>();
+
+function demoScryerRequests(): ScryerRequest[] {
+  const all = (
+    [
+      ["Salt and Cinder", "MOVIE", 2026, "alex", 30],
+      ["Harbor Nine", "SERIES", 2025, "sam", null],
+      ["Paper Kite Club", "ANIME", 2024, "alex", null],
+    ] as const
+  ).map(([title, facet, year, username, leaseDays], i) => ({
+    id: `demo-request-${i + 1}`,
+    facet,
+    title,
+    year,
+    posterUrl: null,
+    createdAt: new Date(Date.now() - (3 - i) * 3_600_000).toISOString(),
+    requestedQualityProfileId: "1080p",
+    requesters: [{ username }],
+    decision: { shaping: leaseDays ? { leaseDays: { value: leaseDays } } : null },
+  }));
+  return all.filter((r) => !demoScryerResolved.has(r.id));
+}
+
 // Built per call, so the dates stay relative to today.
 function demoScryerCalendar(): ScryerCalendarRow[] {
   return [
@@ -5267,6 +5293,8 @@ export function getDemoResponse(
               collectionId?: string;
               filter?: { titleIds?: string[] };
               kind?: string;
+              requestId?: string;
+              input?: { requestId?: string };
             };
           })
         : { query: "" };
@@ -5340,6 +5368,14 @@ export function getDemoResponse(
           const items = demoScryerWanted(request.variables?.kind ?? "MISSING");
           return { data: { wantedItems: { totalCount: items.length, items } } };
         }
+        case "ScryerRequests":
+          return { data: { mediaRequests: demoScryerRequests() } };
+        case "ScryerApproveRequest":
+          demoScryerResolved.add(request.variables?.input?.requestId ?? "");
+          return { data: { approveMediaRequest: { searchError: null, claimError: null } } };
+        case "ScryerDismissRequest":
+          demoScryerResolved.add(request.variables?.requestId ?? "");
+          return { data: {} };
         case "ScryerLookup":
           // The second one is in the movie library.
           return {

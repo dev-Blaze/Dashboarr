@@ -9,6 +9,9 @@ jest.mock("@/store/config-store", () => ({
 import { serviceRequest } from "@/lib/http-client";
 import {
   addScryerTitle,
+  approveScryerRequest,
+  dismissScryerRequest,
+  getScryerRequests,
   deleteScryerTitle,
   findScryerTitles,
   getScryerAddOptions,
@@ -240,6 +243,26 @@ describe("scryer-api", () => {
     expect(sent().variables).toEqual({ input: { wantedItemId: "title:t1" } });
   });
 
+  it("approves with the requested profile and nothing else", async () => {
+    mockRequest.mockResolvedValue({
+      data: { approveMediaRequest: { searchError: "no indexer", claimError: null } },
+    });
+    await expect(approveScryerRequest("r1", "1080p", "i1")).resolves.toBe("no indexer");
+    expect(sent().variables).toEqual({ input: { requestId: "r1", qualityProfileId: "1080p" } });
+    expect(sent().query).not.toContain("disabledQualityProfileKeys");
+  });
+
+  it.each([
+    ["approval", () => approveScryerRequest("r1", "p")],
+    ["dismissal", () => dismissScryerRequest("r1")],
+  ])("throws on a refused %s", async (_name, run) => {
+    mockRequest.mockResolvedValue({
+      data: {},
+      errors: [{ extensions: { code: "UNAUTHORIZED" } }],
+    });
+    await expect(run()).rejects.toMatchObject({ status: 403 });
+  });
+
   it("asks for a date range without the 0.24-only filter", async () => {
     mockRequest.mockResolvedValue({ data: { calendarEpisodes: [] } });
     await expect(getScryerCalendar("2026-12-01", "2026-12-31", "i1")).resolves.toEqual([]);
@@ -339,6 +362,7 @@ describe("scryer-api", () => {
       getScryerQueue(),
       getScryerWantedCount().catch(() => {}),
       getScryerWanted("MISSING").catch(() => {}),
+      getScryerRequests().catch(() => {}),
       getScryerEpisodes("c1").catch(() => {}),
       getScryerHealth(),
       getScryerStorage(),

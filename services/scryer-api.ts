@@ -182,6 +182,20 @@ export interface ScryerWanted {
   items: ScryerWantedItem[];
 }
 
+/** Someone's pending request for a title. */
+export interface ScryerRequest {
+  id: string;
+  facet: ScryerFacet;
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  createdAt: string;
+  requestedQualityProfileId: string | null;
+  requesters: { username: string }[];
+  // What a request rule suggested; a plain approve applies none of it.
+  decision: { shaping: Record<string, { value: unknown } | null> | null } | null;
+}
+
 export type ScryerDownloadRef = Pick<ScryerQueueRow, "clientId" | "clientType" | "downloadClientItemId">;
 
 export interface ScryerExternalId {
@@ -305,6 +319,8 @@ export interface ScryerDeletePreview {
 export const SCRYER_LIBRARY_LIMIT = 10000;
 export const SCRYER_HISTORY_LIMIT = 200;
 export const SCRYER_WANTED_LIMIT = 500;
+// No total comes with the list: exactly this many means there may be more.
+export const SCRYER_REQUEST_LIMIT = 100;
 
 const FACETS_QUERY = `query ScryerFacets {
   instanceFeatures { viewableFacets }
@@ -416,6 +432,27 @@ const WANTED_QUERY = `query ScryerWanted($kind: WantedKindValue!, $limit: Int!) 
       episode { title }
     }
   }
+}`;
+
+const REQUESTS_QUERY = `query ScryerRequests($limit: Int!) {
+  mediaRequests(status: PENDING, order: OLDEST_CREATED, limit: $limit) {
+    id facet title year posterUrl createdAt
+    requestedQualityProfileId
+    requesters { username }
+    decision { shaping {
+      qualityProfile { value } leaseDays { value } monitor { value } monitorSeasons { value }
+      requiredAudioLanguages { value } preferredAudioLanguages { value }
+    } }
+  }
+}`;
+
+// Never send disabledQualityProfileKeys: 0.23 lacks it.
+const APPROVE_MUTATION = `mutation ScryerApproveRequest($input: ApproveMediaRequestInput!) {
+  approveMediaRequest(input: $input) { searchError claimError }
+}`;
+
+const DISMISS_MUTATION = `mutation ScryerDismissRequest($requestId: ID!) {
+  dismissMediaRequest(requestId: $requestId) { requestId }
 }`;
 
 const PAUSE_MUTATION = `mutation ScryerPause($input: PauseDownloadInput!) {
@@ -639,6 +676,34 @@ export async function getScryerWantedCount(instanceId?: string): Promise<number>
 export function getScryerWanted(kind: ScryerWantedKind, instanceId?: string) {
   const variables = { kind, limit: SCRYER_WANTED_LIMIT };
   return readRoot<ScryerWanted>(WANTED_QUERY, variables, instanceId, { timeout: 30000 });
+}
+
+/**
+ * Pending requests, oldest first. Libraries the key cannot manage are left
+ * out without an error, so a key with no right gets an empty list.
+ */
+export function getScryerRequests(instanceId?: string) {
+  return readRoot<ScryerRequest[]>(REQUESTS_QUERY, { limit: SCRYER_REQUEST_LIMIT }, instanceId);
+}
+
+/**
+ * Adds the title and searches for it, with what the requester asked for. The
+ * returned warning is not a failure: the request is approved either way.
+ */
+export async function approveScryerRequest(
+  requestId: string,
+  qualityProfileId: string,
+  instanceId?: string,
+): Promise<string | null> {
+  const { searchError, claimError } = await write<{
+    searchError: string | null;
+    claimError: string | null;
+  }>(APPROVE_MUTATION, { requestId, qualityProfileId }, instanceId, 60000);
+  return searchError || claimError || null;
+}
+
+export async function dismissScryerRequest(requestId: string, instanceId?: string): Promise<void> {
+  await graphqlRequest("scryer", DISMISS_MUTATION, { requestId }, { instanceId, strict: true });
 }
 
 export function setScryerDownloadPaused(

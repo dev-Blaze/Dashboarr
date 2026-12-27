@@ -19,6 +19,7 @@ import { usePullToRefresh } from "@/components/common/pull-to-refresh";
 import { ScreenWrapper, useScreenBottomPadding } from "@/components/common/screen-wrapper";
 import { WorkspaceServiceGuard } from "@/components/common/workspace-service-guard";
 import { ScryerQueueList } from "@/components/scryer/queue-list";
+import { ScryerRequestList } from "@/components/scryer/request-list";
 import { ScryerWantedList } from "@/components/scryer/wanted-list";
 import { HealthIssuesBanner } from "@/components/services/health-issues-banner";
 import { QueueIssuesBanner } from "@/components/services/queue-issues-banner";
@@ -38,6 +39,7 @@ import {
   useScryerImportRefresh,
   useScryerLibrary,
   useScryerMonitor,
+  useScryerRequests,
 } from "@/hooks/use-scryer";
 import { useUiScale } from "@/hooks/use-ui-scale";
 import { normalizeScryerGlobalHistory } from "@/lib/arr-history";
@@ -60,12 +62,13 @@ import {
 } from "@/services/scryer-api";
 import { useSortStore, type ScryerSortKey } from "@/store/sort-store";
 
-type Tab = "library" | "queue" | "wanted" | "history";
+type Tab = "library" | "queue" | "wanted" | "requests" | "history";
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "library", label: "Library" },
   { value: "queue", label: "Queue" },
   { value: "wanted", label: "Wanted" },
+  { value: "requests", label: "Requests" },
   { value: "history", label: "History" },
 ];
 
@@ -127,9 +130,15 @@ function ScryerContent() {
   const { refreshing, onRefresh } = usePullToRefresh(
     (tab === "library"
       ? ["titles", "facets", "queue", "health"]
-      : ["queue", "wanted", "health"]
+      : ["queue", "wanted", "requests", "health"]
     ).map((k) => ["scryer", instanceId, k]),
   );
+  // The Requests tab is offered only while something waits, or while it is open.
+  const requestCount = useScryerRequests().data?.length ?? 0;
+  const tabs = TABS.flatMap((t) => {
+    if (t.value !== "requests") return [t];
+    return requestCount || tab === t.value ? [{ ...t, label: `${t.label} (${requestCount})` }] : [];
+  });
 
   const { data: viewable } = useScryerFacets();
   const facets = scryerFacetOptions(viewable);
@@ -198,7 +207,7 @@ function ScryerContent() {
       <HealthIssuesBanner serviceId="scryer" className="mb-4" />
       <QueueIssuesBanner adapter={scryerArrQueueAdapter} className="mb-4" />
       <SegmentedControl
-        options={TABS}
+        options={tabs}
         value={tab}
         onChange={(next) => {
           setTab(next);
@@ -271,6 +280,8 @@ function ScryerContent() {
           </ScrollView>
         ) : tab === "wanted" ? (
           <ScryerWantedList {...{ header, refreshControl, contentContainerStyle }} />
+        ) : tab === "requests" ? (
+          <ScryerRequestList {...{ header, refreshControl, contentContainerStyle }} />
         ) : (
           // The history list is its own FlatList, so the header sits above it.
           <View className="flex-1" style={{ paddingTop: contentContainerStyle.paddingTop }}>

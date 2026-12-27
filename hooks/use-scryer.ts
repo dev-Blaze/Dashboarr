@@ -11,7 +11,9 @@ import { toScryerLibrary } from "@/lib/scryer-normalize";
 import { POLLING_INTERVALS } from "@/lib/constants";
 import {
   addScryerTitle,
+  approveScryerRequest,
   deleteScryerTitle,
+  dismissScryerRequest,
   findScryerTitles,
   getScryerAddOptions,
   getScryerDeletePreview,
@@ -22,6 +24,7 @@ import {
   getScryerFacets,
   getScryerHistory,
   getScryerQueue,
+  getScryerRequests,
   getScryerTitle,
   getScryerTitles,
   getScryerWanted,
@@ -35,6 +38,7 @@ import {
   type ScryerMetadata,
   type ScryerQueue,
   type ScryerReleaseSubject,
+  type ScryerRequest,
   type ScryerSearchTarget,
   type ScryerTitle,
   type ScryerTitleDetail,
@@ -381,6 +385,49 @@ export function useScryerWanted(kind: ScryerWantedKind) {
     queryFn: () => getScryerWanted(kind, id ?? undefined),
     enabled: enabled && !!id,
     staleTime: 60_000,
+  });
+}
+
+/** For the Requests chip and its list. */
+export function useScryerRequests() {
+  const { instanceId: id, enabled } = useScryerTarget();
+  return useQuery({
+    queryKey: ["scryer", id, "requests"],
+    queryFn: () => getScryerRequests(id!),
+    enabled: enabled && !!id,
+    refetchInterval: POLLING_INTERVALS.queue,
+  });
+}
+
+/** Approve (only where scryerCanApprove allows it) or dismiss a request. */
+export function useScryerRequestAction() {
+  const queryClient = useQueryClient();
+  const { instanceId: id } = useInstanceTarget("scryer");
+  const listKey = ["scryer", id, "requests"];
+  return useMutation({
+    mutationFn: async ({ request, approve }: { request: ScryerRequest; approve: boolean }) => {
+      if (approve) {
+        return approveScryerRequest(request.id, request.requestedQualityProfileId!, id ?? undefined);
+      }
+      await dismissScryerRequest(request.id, id ?? undefined);
+      return null;
+    },
+    onSuccess: (warning, { request, approve }) => {
+      if (warning) toast(`Approved, but: ${warning}`, "info");
+      else toast(`${request.title} ${approve ? "approved" : "dismissed"}`);
+      queryClient.setQueryData<ScryerRequest[]>(listKey, (old) =>
+        old?.filter((r) => r.id !== request.id),
+      );
+      if (approve) {
+        queryClient.invalidateQueries({ queryKey: ["scryer", id, "titles", request.facet] });
+        refreshTitleLists(queryClient, id);
+      }
+    },
+    onError: (err, { approve }) =>
+      toastError(`Failed to ${approve ? "approve" : "dismiss"} request`, err),
+    // One action can resolve overlapping requests, and someone else may have
+    // got there first.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: listKey }),
   });
 }
 

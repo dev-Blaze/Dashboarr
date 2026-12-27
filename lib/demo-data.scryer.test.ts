@@ -15,6 +15,7 @@ import { getDateOffset } from "@/lib/utils";
 import { scryerArrQueueAdapter } from "@/lib/arr-queue-adapters/scryer";
 import { toScryerCalendar } from "@/lib/scryer-calendar";
 import {
+  scryerCanApprove,
   scryerIsMissing,
   scryerWantedEpisode,
   toArrDiskSpace,
@@ -24,6 +25,9 @@ import {
 import { toScryerReleases } from "@/lib/scryer-releases";
 import {
   addScryerTitle,
+  approveScryerRequest,
+  dismissScryerRequest,
+  getScryerRequests,
   deleteScryerTitle,
   findScryerTitles,
   getScryerAddOptions,
@@ -97,6 +101,14 @@ describe("Scryer demo data", () => {
     expect(missing.items.map(scryerWantedEpisode)).toContain("S02E03 · Chapter 3");
     await expect(getScryerWanted("CUTOFF_UPGRADE")).resolves.toMatchObject({ totalCount: 2 });
     await expect(searchScryer({ wantedItemId: missing.items[0].id })).resolves.toBe(1);
+  });
+
+  it("serves requests, one of them approvable only in Scryer", async () => {
+    const requests = await getScryerRequests();
+    expect(requests.map(scryerCanApprove)).toEqual([false, true, true]);
+    await expect(approveScryerRequest("demo-request-2", "1080p")).resolves.toBeNull();
+    await expect(dismissScryerRequest("demo-request-3")).resolves.not.toThrow();
+    expect((await getScryerRequests()).map((r) => r.id)).toEqual(["demo-request-1"]);
   });
 
   it("serves a calendar of episodes and movies from today on", async () => {

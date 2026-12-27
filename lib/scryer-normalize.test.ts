@@ -4,6 +4,8 @@ import {
   compareScryer,
   episodeState,
   scryerAddInput,
+  scryerCanApprove,
+  scryerRequestFooter,
   scryerDeleteConfirm,
   scryerExternalIds,
   scryerFooter,
@@ -22,6 +24,7 @@ import type {
   ScryerCollection,
   ScryerEpisode,
   ScryerMetadata,
+  ScryerRequest,
   ScryerTitle,
   ScryerTitleDetail,
   ScryerWantedItem,
@@ -127,6 +130,32 @@ const title = (over: Partial<ScryerTitle> = {}) =>
 
 const series = (onDisk: number, expected: number, monitored = true) =>
   title({ monitored, contentStatus: "Continuing", episodesOnDisk: onDisk, episodesExpected: expected });
+
+describe("media requests", () => {
+  const request = (over: Partial<ScryerRequest> = {}) =>
+    ({
+      facet: "ANIME",
+      year: 1998,
+      createdAt: "",
+      requesters: [{ username: "alex" }, { username: "sam" }],
+      requestedQualityProfileId: "anime",
+      decision: null,
+      ...over,
+    }) as ScryerRequest;
+
+  it("says who asked", () => {
+    expect(scryerRequestFooter(request())).toBe("1998 · Anime · alex +1");
+    expect(scryerRequestFooter(request({ year: null, requesters: [] }))).toBe("Anime");
+  });
+
+  it("blocks approval without a profile or with any suggested setting", () => {
+    expect(scryerCanApprove(request())).toBe(true);
+    expect(scryerCanApprove(request({ decision: { shaping: null } }))).toBe(true);
+    expect(scryerCanApprove(request({ decision: { shaping: { leaseDays: null } } }))).toBe(true);
+    expect(scryerCanApprove(request({ decision: { shaping: { monitor: { value: "ALL" } } } }))).toBe(false);
+    expect(scryerCanApprove(request({ requestedQualityProfileId: null }))).toBe(false);
+  });
+});
 
 describe("scryerWantedEpisode", () => {
   const row = (seasonNumber: string | null, episodeNumber: string | null, title: string | null) =>

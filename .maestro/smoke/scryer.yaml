@@ -19,6 +19,14 @@ name: Scryer
 - assertVisible: ".*S02E03.*"
 - tapOn: "Upgrades"
 - assertVisible: ".*S01E01.*"
+# Sheet only. The first demo request carries a rule's suggestion.
+- tapOn: "Requests.*"
+- tapOn: ".*Salt and Cinder.*"
+# iOS reads the sheet row as one label, "Approve, Approve this one in Scryer".
+- assertVisible: ".*Approve this one in Scryer.*"
+- assertVisible: "Dismiss"
+- tapOn:
+    point: "50%,10%"
 - tapOn: "Library"
 - tapOn: "Series"
 # Detail: episodes load when a season is expanded.

@@ -27,6 +27,8 @@ import {
   useScryerMonitor,
   useScryerQueue,
   useScryerReleases,
+  useScryerRequestAction,
+  useScryerRequests,
   useScryerTitle,
   useScryerWanted,
 } from "./use-scryer";
@@ -61,6 +63,7 @@ it("asks nothing while its screen is hidden", () => {
     useScryerFind("dune"),
     useScryerReleases({ titleId: "t1" }),
     useScryerWanted("MISSING"),
+    useScryerRequests(),
   ];
   expect(hooks.map((hook) => options(hook).enabled)).toEqual(hooks.map(() => false));
 });
@@ -134,4 +137,23 @@ it("reloads Wanted and the calendar after a title action", async () => {
     await run();
     expect(invalidate.mock.calls.map(([f]) => f)).toEqual(expect.arrayContaining(lists));
   }
+});
+
+it("drops the acted request and reloads what the approval changed", () => {
+  const listKey = ["scryer", "i1", "requests"];
+  mockClient.setQueryData(listKey, [{ id: "r1" }, { id: "r2" }]);
+  const invalidate = jest.spyOn(mockClient, "invalidateQueries");
+  const action = options(useScryerRequestAction());
+
+  action.onSuccess(null, { request: { id: "r1", facet: "MOVIE", title: "x" }, approve: true });
+  action.onSettled();
+
+  expect(mockClient.getQueryData(listKey)).toEqual([{ id: "r2" }]);
+  expect(invalidate.mock.calls.map(([f]) => f!.queryKey)).toEqual([
+    ["scryer", "i1", "titles", "MOVIE"],
+    ["scryer", "i1", "find"],
+    ["scryer", "i1", "wanted"],
+    ["scryer", "i1", "calendar"],
+    listKey,
+  ]);
 });

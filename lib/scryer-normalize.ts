@@ -1,6 +1,6 @@
 import { BAR_KIND_COLOR } from "@/lib/arr-poster-status";
 import type { ArrDiskSpace, RatingsBundle } from "@/lib/types";
-import { formatBytes, formatEpisodeCode, formatRuntime } from "@/lib/utils";
+import { formatBytes, formatEpisodeCode, formatRuntime, formatTimeAgo } from "@/lib/utils";
 import type { MediaStat } from "@/components/common/media-stats-strip";
 import type { BadgeVariant } from "@/components/ui/badge";
 import type { PosterStatus } from "@/components/common/library-collection";
@@ -14,6 +14,7 @@ import type {
   ScryerHealth,
   ScryerMetadata,
   ScryerMonitorType,
+  ScryerRequest,
   ScryerStorageRoot,
   ScryerTitle,
   ScryerTitleDetail,
@@ -196,6 +197,27 @@ export function seasonNumberOf(c: ScryerCollection): number | null {
   return c.collectionType === "SEASON" && /^\d+$/.test(c.collectionIndex)
     ? Number(c.collectionIndex)
     : null;
+}
+
+/** "1998 · Anime · alex +1 · 2h ago". */
+export function scryerRequestFooter(r: ScryerRequest): string {
+  const [first, ...others] = r.requesters;
+  const who = first && `${first.username}${others.length ? ` +${others.length}` : ""}`;
+  return [r.year, sentenceCase(r.facet), who, formatTimeAgo(r.createdAt)]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * False when approving from here would lose what a rule suggested (a 30 day
+ * lease, say), or there is no profile to send. Those are approved in Scryer.
+ * A null decision stays approvable, though Scryer also prunes old traces, so
+ * the list says any suggestion is unknown.
+ */
+export function scryerCanApprove(r: ScryerRequest): boolean {
+  return (
+    !!r.requestedQualityProfileId && !Object.values(r.decision?.shaping ?? {}).some(Boolean)
+  );
 }
 
 /** "S01E06 · Session #10" for a wanted episode, "Movie" for a movie or a series' own film. */
