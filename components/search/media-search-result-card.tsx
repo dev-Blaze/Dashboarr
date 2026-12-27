@@ -115,9 +115,11 @@ export function MediaSearchResultCard({
         </View>
       ) : (
         <View className="flex-row items-center self-center">
-          <Pressable onPress={onAdvanced} className="p-2 active:opacity-70" hitSlop={4}>
-            <Icon icon={SlidersHorizontal} size={18} color="#a1a1aa" />
-          </Pressable>
+          {onAdvanced ? (
+            <Pressable onPress={onAdvanced} className="p-2 active:opacity-70" hitSlop={4}>
+              <Icon icon={SlidersHorizontal} size={18} color="#a1a1aa" />
+            </Pressable>
+          ) : null}
           <Pressable
             onPress={onQuickAdd}
             className="p-2 active:opacity-70"

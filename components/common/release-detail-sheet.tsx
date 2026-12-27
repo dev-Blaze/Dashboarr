@@ -9,11 +9,21 @@ import { formatBytes, formatReleaseAge } from "@/lib/utils";
 import { getQualityColor } from "@/lib/quality-colors";
 import { useGrabRadarrRelease } from "@/hooks/use-radarr";
 import { useGrabSonarrRelease } from "@/hooks/use-sonarr";
+import { SERVICE_DEFAULTS } from "@/lib/constants";
 import type { ArrRelease, SonarrRelease } from "@/lib/types";
+
+/** A grab the screen supplies, for a service whose grab needs more than a guid. */
+export interface ReleaseGrab {
+  // Method syntax so a mutation over a richer release type fits.
+  mutate(release: ArrRelease, options: { onSuccess: () => void }): void;
+  isPending: boolean;
+}
 
 interface ReleaseDetailSheetProps {
   release: ArrRelease | SonarrRelease | null;
-  service: "radarr" | "sonarr";
+  service: "radarr" | "sonarr" | "scryer";
+  /** Replaces the built-in Radarr/Sonarr grab. Required for Scryer. */
+  onGrab?: ReleaseGrab;
   instanceId?: string;
   onClose: () => void;
   /**
@@ -26,6 +36,7 @@ interface ReleaseDetailSheetProps {
 export function ReleaseDetailSheet({
   release: releaseProp,
   service,
+  onGrab,
   instanceId,
   onClose,
   onClosed,
@@ -40,19 +51,19 @@ export function ReleaseDetailSheet({
   const radarrGrab = useGrabRadarrRelease(instanceId);
   const sonarrGrab = useGrabSonarrRelease(instanceId);
   const grab = service === "radarr" ? radarrGrab : sonarrGrab;
+  const isPending = onGrab ? onGrab.isPending : grab.isPending;
 
   function handleGrab() {
     // Closing: the sheet still shows the last release while it animates out,
     // but a tap then must not send (or re-send) the grab.
     if (!releaseProp) return;
-    grab.mutate(
-      { guid: releaseProp.guid, indexerId: releaseProp.indexerId },
-      {
-        onSuccess: () => {
-          onClose();
-        },
+    const options = {
+      onSuccess: () => {
+        onClose();
       },
-    );
+    };
+    if (onGrab) onGrab.mutate(releaseProp, options);
+    else grab.mutate({ guid: releaseProp.guid, indexerId: releaseProp.indexerId }, options);
   }
 
   if (!release) {
@@ -89,7 +100,7 @@ export function ReleaseDetailSheet({
       footer={
         <Button
           label={
-            grab.isPending
+            isPending
               ? "Sending…"
               : release.rejected
                 ? "Grab anyway"
@@ -98,9 +109,9 @@ export function ReleaseDetailSheet({
           onPress={handleGrab}
           variant={release.rejected ? "danger" : "primary"}
           size="lg"
-          loading={grab.isPending}
+          loading={isPending}
           icon={
-            grab.isPending ? undefined : (
+            isPending ? undefined : (
               <Icon icon={Download} size={16} color="white" />
             )
           }
@@ -221,7 +232,7 @@ export function ReleaseDetailSheet({
             <View className="flex-row items-center gap-2 mb-2">
               <Icon icon={AlertTriangle} size={14} color="#fca5a5" />
               <Text className="text-red-200 text-xs font-semibold uppercase tracking-wide">
-                Rejected by {service === "radarr" ? "Radarr" : "Sonarr"}
+                Rejected by {SERVICE_DEFAULTS[service].name}
               </Text>
             </View>
             {release.rejections.map((r, i) => (

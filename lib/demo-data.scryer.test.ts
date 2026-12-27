@@ -16,7 +16,15 @@ import {
   scryerIsMissing,
   toScryerLibrary,
 } from "@/lib/scryer-normalize";
+import { toScryerReleases } from "@/lib/scryer-releases";
 import {
+  addScryerTitle,
+  deleteScryerTitle,
+  getScryerAddOptions,
+  getScryerDeletePreview,
+  grabScryerRelease,
+  lookupScryerMetadata,
+  searchScryerReleases,
   getScryerEpisodes,
   getScryerFacets,
   getScryerHistory,
@@ -71,6 +79,32 @@ describe("Scryer demo data", () => {
     await expect(setScryerMonitored("collectionId", "s", true)).resolves.not.toThrow();
     await expect(setScryerMonitored("episodeId", "e", true)).resolves.not.toThrow();
     await expect(searchScryer({ episodeId: "e" })).resolves.toBe(1);
+  });
+
+  it("serves the add flow", async () => {
+    const found = await lookupScryerMetadata("demo", "MOVIE");
+    expect(found.some((r) => r.presentInLibraryIds.length)).toBe(true);
+    const { libraries, profiles } = await getScryerAddOptions("SERIES");
+    expect(libraries[0].roots).toHaveLength(1);
+    expect(profiles.map((p) => p.id)).toContain(libraries[0].qualityProfileId);
+    const input = { name: "x" } as Parameters<typeof addScryerTitle>[0];
+    await expect(addScryerTitle(input)).resolves.toBe(false);
+  });
+
+  it("serves a release search, a grab and a delete", async () => {
+    const releases = toScryerReleases(await searchScryerReleases({ titleId: "demo-movie-1" }));
+    expect(releases.some((r) => r.rejected)).toBe(true);
+    expect(releases.some((r) => !r.rejected)).toBe(true);
+    const [first] = releases;
+    await expect(
+      grabScryerRelease({ titleId: "t", candidateToken: first.guid, scope: first.scope }),
+    ).resolves.not.toThrow();
+    const { fingerprint, totalFileCount } = await getScryerDeletePreview("demo-movie-1");
+    expect(totalFileCount).toBe(1);
+    await expect(getScryerDeletePreview("demo-series-1")).resolves.toMatchObject({
+      totalFileCount: 14,
+    });
+    await expect(deleteScryerTitle("demo-movie-1", fingerprint)).resolves.not.toThrow();
   });
 
   it("accepts the mutations", async () => {

@@ -9,7 +9,7 @@ import { FilterTokenRow } from "@/components/common/filter-token-row";
 import { ArrLibraryListRow } from "@/components/common/arr-library-list-row";
 import { LibrarySearchField } from "@/components/common/library-search-field";
 import { librarySortIcon } from "@/components/common/library-sort-icon";
-import { LibraryToolbar } from "@/components/common/library-toolbar";
+import { LibraryToolbar, ToolbarIconButton } from "@/components/common/library-toolbar";
 import {
   MonitoredLibraryGrid,
   MONITOR_FILTER_OPTIONS,
@@ -33,6 +33,7 @@ import {
   useScryerAutoSearch,
   useScryerFacets,
   useScryerHistory,
+  useScryerImportRefresh,
   useScryerLibrary,
   useScryerMonitor,
 } from "@/hooks/use-scryer";
@@ -135,6 +136,7 @@ function ScryerContent() {
   const noun = scryerFacetOptions().find((f) => f.value === facet)!.label.toLowerCase();
 
   const { data, isLoading, error } = useScryerLibrary(facet, tab === "library");
+  useScryerImportRefresh([["scryer", instanceId, "titles"]]);
   const searchFilter = useLibrarySearchFilter(data?.items, search.applied);
   const monitor = useScryerMonitor();
   const autoSearch = useScryerAutoSearch();
@@ -162,6 +164,8 @@ function ScryerContent() {
     mediumHaptic();
     flow.open("actions", item);
   };
+  const openAdd = (q?: string) =>
+    router.push({ pathname: "/scryer/search", params: { facet, ...(q ? { q } : {}) } });
   const openDetail = (item: ScryerItem) =>
     router.push(scryerTitleHref(item.id, instanceId, facet));
 
@@ -180,6 +184,11 @@ function ScryerContent() {
       <LibraryToolbar
         title="Scryer"
         serviceId="scryer"
+        actions={
+          tab === "library" ? (
+            <ToolbarIconButton icon={Search} label="Add title" onPress={() => openAdd()} />
+          ) : undefined
+        }
         view={tab === "library" ? { mode: view.mode, onToggle: view.toggle } : undefined}
       />
       <CachedDataBanner serviceId="scryer" label="Scryer" />
@@ -279,6 +288,7 @@ function ScryerContent() {
           filter: searchFilter,
           query: search.applied,
           onShowAll: () => setMonitorFilter("all"),
+          addSearch: { service: "Scryer", onPress: openAdd },
         }}
         sort={sort}
         compare={compareScryer}

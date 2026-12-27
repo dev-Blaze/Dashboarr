@@ -166,6 +166,10 @@ describe("tab route resolution", () => {
     expect(result.chain).toEqual([INTERNAL_SLOT_NAME, "(tabs)", "(settings)", "settings/releasing-soon"]);
   });
 
+  it("opens Scryer's add search beside its tab root", () => {
+    expect(resolve("/scryer/search", at("scryer", "scryer")).chain.at(-1)).toBe("scryer/search");
+  });
+
   it("keeps the dashboard editor on the root stack", () => {
     expect(resolve("/dashboard-edit/x", at("plex", "plex")).chain).toEqual([
       INTERNAL_SLOT_NAME, "dashboard-edit/[id]",
@@ -212,7 +216,7 @@ describe("tab route resolution", () => {
       });
       checked += 1;
     }
-    expect(checked).toBe(40);
+    expect(checked).toBe(41);
   });
 
   it("keeps a rewritten link in the Dashboard stack even from another tab", () => {

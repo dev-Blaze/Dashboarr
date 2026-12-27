@@ -7,13 +7,16 @@ import { useInstanceTarget } from "@/hooks/use-instance-target";
 // only flows into the query key and fetcher, never into a conditional hook call.
 // Custom filters change rarely, so we keep them fresh for a few minutes.
 export function useArrCustomFilters(
-  service: "radarr" | "sonarr",
+  // Scryer has no saved filters; taking it here keeps the releases picker's
+  // hooks unconditional.
+  service: "radarr" | "sonarr" | "scryer",
   instanceId?: string,
 ) {
   const { instanceId: id, enabled } = useInstanceTarget(service, instanceId);
   return useQuery({
     queryKey: [service, id, "customFilters"],
-    queryFn: () => getArrCustomFilters(service, id ?? undefined),
+    queryFn: () =>
+      service === "scryer" ? [] : getArrCustomFilters(service, id ?? undefined),
     enabled: enabled && !!id,
     staleTime: 5 * 60_000,
   });

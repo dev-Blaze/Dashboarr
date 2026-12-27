@@ -10,16 +10,20 @@ jest.mock("@/hooks/use-instance-target", () => ({
   useInstanceTarget: () => ({ instanceId: "i1", enabled: true }),
 }));
 jest.mock("@/components/ui/toast", () => ({ toast: jest.fn() }));
+jest.mock("@/lib/post-grab-refresh", () => ({}));
 jest.mock("expo-router", () => ({ useIsFocused: () => mockFocused }));
 
 import { QueryClient, QueryObserver, useQuery } from "@tanstack/react-query";
 import {
+  useScryerAddTitle,
   useScryerChildMonitor,
   useScryerEpisodes,
   useScryerFacets,
   useScryerHistory,
   useScryerLibrary,
+  useScryerLookup,
   useScryerQueue,
+  useScryerReleases,
   useScryerTitle,
 } from "./use-scryer";
 
@@ -49,6 +53,8 @@ it("asks nothing while its screen is hidden", () => {
     useScryerTitle("t1"),
     useScryerEpisodes("s1"),
     useScryerHistory(),
+    useScryerLookup("dune", "MOVIE"),
+    useScryerReleases({ titleId: "t1" }),
   ];
   expect(hooks.map((hook) => options(hook).enabled)).toEqual(hooks.map(() => false));
 });
@@ -71,4 +77,29 @@ it("copies the open title's progress into its library row", async () => {
   await refreshed;
 
   expect(mockClient.getQueryData<any>(listKey).items[0]).toMatchObject({ episodesExpected: 8 });
+});
+
+it("marks only the added title, not a namesake", () => {
+  const lookupKey = ["scryer", "i1", "lookup", "MOVIE", "dune"];
+  const found = { name: "Dune", year: 2021, tvdbId: "", tmdbId: null, presentInLibraryIds: [] };
+  mockClient.setQueryData(lookupKey, [
+    { ...found, smgId: 1 },
+    { ...found, smgId: 2 },
+  ]);
+
+  const input = { name: "Dune", year: 2021, facet: "MOVIE", libraryId: "lib", smgId: 1 };
+  options(useScryerAddTitle()).onSuccess(false, input);
+
+  expect(mockClient.getQueryData<any>(lookupKey).map((r: any) => r.presentInLibraryIds)).toEqual([
+    ["lib"],
+    [],
+  ]);
+});
+
+it("keeps lookup rows only for the same instance and facet", () => {
+  const { placeholderData } = options(useScryerLookup("dune", "MOVIE"));
+  const from = (id: string, facet: string) => ({ queryKey: ["scryer", id, "lookup", facet, "dun"] });
+  expect(placeholderData("rows", from("i1", "MOVIE"))).toBe("rows");
+  expect(placeholderData("rows", from("i2", "MOVIE"))).toBeUndefined();
+  expect(placeholderData("rows", from("i1", "SERIES"))).toBeUndefined();
 });

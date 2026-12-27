@@ -16,7 +16,7 @@ const STORAGE_KEY = "ui.lastUsedAdd";
 // path is per-instance (Radarr #3 is not Sonarr #3).
 
 export interface LastUsedAdd {
-  qualityProfileId?: number;
+  qualityProfileId?: number | string;
   rootFolderPath?: string;
   tags?: number[];
   searchOnAdd?: boolean;
@@ -52,12 +52,14 @@ export const useAddDefaultsStore = create<AddDefaultsStore>((set, get) => ({
     setJSON(STORAGE_KEY, lastUsed);
   },
 
-  // Drop a deleted instance's entry, like removeInstance prunes its other
-  // per-instance keys.
+  // Drop a deleted instance's entries (the key and any `key:scope` ones), like
+  // removeInstance prunes its other per-instance keys.
   prune: (key) => {
     const current = get().lastUsed;
-    if (!(key in current)) return;
-    const { [key]: _removed, ...lastUsed } = current;
+    const entries = Object.entries(current);
+    const kept = entries.filter(([k]) => k !== key && !k.startsWith(`${key}:`));
+    if (kept.length === entries.length) return;
+    const lastUsed = Object.fromEntries(kept);
     set({ lastUsed });
     setJSON(STORAGE_KEY, lastUsed);
   },

@@ -1,13 +1,18 @@
 import { BAR_KIND_COLOR } from "@/lib/arr-poster-status";
 import type { RatingsBundle } from "@/lib/types";
-import { formatBytes, formatRuntime } from "@/lib/utils";
+import { formatBytes, formatEpisodeCode, formatRuntime } from "@/lib/utils";
 import type { MediaStat } from "@/components/common/media-stats-strip";
 import type { BadgeVariant } from "@/components/ui/badge";
 import type { PosterStatus } from "@/components/common/library-collection";
 import type {
+  ScryerAddTitleInput,
   ScryerCollection,
+  ScryerDeletePreview,
   ScryerEpisode,
+  ScryerExternalId,
   ScryerFacet,
+  ScryerMetadata,
+  ScryerMonitorType,
   ScryerTitle,
   ScryerTitleDetail,
   ScryerTitles,
@@ -37,6 +42,128 @@ export function sentenceCase(value: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** The choices Scryer's own add dialog offers, per facet. */
+export function scryerMonitorOptions(
+  facet: ScryerFacet,
+): { value: ScryerMonitorType; label: string }[] {
+  return facet === "MOVIE"
+    ? [
+        { value: "MONITORED", label: "Monitored" },
+        { value: "UNMONITORED", label: "Unmonitored" },
+      ]
+    : [
+        { value: "FUTURE_EPISODES", label: "Future Episodes" },
+        { value: "MISSING_AND_FUTURE_EPISODES", label: "Missing and Future Episodes" },
+        { value: "ALL_EPISODES", label: "All Episodes" },
+        { value: "FIRST_SEASON", label: "First Season" },
+        { value: "PILOT", label: "Pilot" },
+        { value: "ALL_SEASON_PILOTS", label: "All Season Pilots" },
+        { value: "NONE", label: "None" },
+      ];
+}
+
+/**
+ * Every id a lookup result names, deduplicated and kinded as Scryer's web
+ * client sends them: TMDB reuses one number for a movie and a series, so a
+ * series' id must say which.
+ */
+export function scryerExternalIds(r: ScryerMetadata, facet: ScryerFacet): ScryerExternalId[] {
+  const candidates: ScryerExternalId[] = [
+    ...r.externalIds,
+    { source: "smg", value: String(r.smgId ?? "") },
+    { source: "tvdb", value: r.tvdbId },
+    { source: "tmdb", value: String(r.tmdbId ?? "") },
+    { source: "imdb", value: r.imdbId ?? "" },
+  ];
+  const byKey = new Map<string, ScryerExternalId>();
+  for (const id of candidates) {
+    const source = id.source.trim().toLowerCase();
+    const value = id.value.trim();
+    const key = `${source}:${value}`;
+    if (!source || !value || byKey.has(key)) continue;
+    const kind =
+      id.kind?.trim().toLowerCase() ||
+      (source === "smg" ? "title" : source === "tmdb" && facet !== "MOVIE" ? "series" : undefined);
+    byKey.set(key, kind ? { source, kind, value } : { source, value });
+  }
+  return [...byKey.values()];
+}
+
+export function scryerAddInput(
+  r: ScryerMetadata,
+  facet: ScryerFacet,
+  choice: {
+    libraryId: string;
+    rootFolderId: string;
+    qualityProfileId?: string;
+    monitorType: ScryerMonitorType;
+  },
+): ScryerAddTitleInput {
+  const { libraryId, ...options } = choice;
+  return {
+    name: r.name,
+    facet,
+    libraryId,
+    monitored: options.monitorType !== "UNMONITORED" && options.monitorType !== "NONE",
+    tags: [],
+    options,
+    externalIds: scryerExternalIds(r, facet),
+    smgId: r.smgId ?? undefined,
+    tvdbId: r.tvdbId.trim() || undefined,
+    tmdbId: r.tmdbId ?? undefined,
+    imdbId: r.imdbId?.trim() || undefined,
+    year: r.year ?? undefined,
+    overview: r.overview || undefined,
+    sortTitle: r.sortTitle || undefined,
+    slug: r.slug || undefined,
+    runtimeMinutes: r.runtimeMinutes ?? undefined,
+    language: r.language || undefined,
+    contentStatus: r.status || undefined,
+  };
+}
+
+/** Matches a lookup result to a library row: the lean rows carry no external id. */
+export function scryerTitleKey(name: string, year: number | null): string {
+  return `${name.trim().toLowerCase()}|${year ?? 0}`;
+}
+
+/**
+ * The delete confirm's text, and whether it may be confirmed. With files, only
+ * a freshly loaded preview allows it; the cases Scryer guards with typed input
+ * or a choice are left to Scryer.
+ */
+export function scryerDeleteConfirm(
+  name: string,
+  withFiles: boolean,
+  preview: { data?: ScryerDeletePreview; isFetching: boolean; error: Error | null },
+): { message: string; disabled: boolean } {
+  if (!withFiles) {
+    return {
+      message: `Remove "${name}" from Scryer. Files on disk are kept.`,
+      disabled: false,
+    };
+  }
+  const { data, isFetching, error } = preview;
+  if (error) return { message: error.message, disabled: true };
+  if (!data || isFetching) {
+    return { message: "Checking which files would be deleted…", disabled: true };
+  }
+  if (data.requiresTypedConfirmation || data.linkedFilm) {
+    const why = data.linkedFilm
+      ? "A file is shared with another title."
+      : `This would delete ${data.totalFileCount} files.`;
+    return { message: `${why} Delete it in Scryer's web app.`, disabled: true };
+  }
+  const files = `${data.totalFileCount} file${data.totalFileCount === 1 ? "" : "s"}`;
+  if (!data.totalFileCount) {
+    return { message: `Remove "${name}" from Scryer. It has no files on disk.`, disabled: false };
+  }
+  return {
+    message: `Remove "${name}" from Scryer and delete ${files} from disk. This can't be undone.`,
+    disabled: false,
+  };
+}
+
 export function collectionLabel(c: ScryerCollection): string {
   if (c.label) return c.collectionType === "SEASON" && /^\d+$/.test(c.label) ? `Season ${c.label}` : c.label;
   if (c.collectionType === "SPECIALS") return "Specials";
@@ -52,6 +179,12 @@ export function compareNumbers(a: string | null, b: string | null): number {
 
 export function sortNumerically<T>(items: readonly T[], key: (item: T) => string | null): T[] {
   return [...items].sort((a, b) => compareNumbers(key(a), key(b)));
+}
+
+/** "S01E05", or the episode as the server names it where that is not a number. */
+export function scryerEpisodeCode(season?: string | null, episode?: string | null) {
+  const code = formatEpisodeCode(Number(season ?? NaN), Number(episode ?? NaN));
+  return code.includes("NaN") ? episode : code;
 }
 
 /** The number season search takes, or null where it does not apply. */

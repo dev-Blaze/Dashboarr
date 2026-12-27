@@ -3,6 +3,9 @@ import {
   collectionLabel,
   compareScryer,
   episodeState,
+  scryerAddInput,
+  scryerDeleteConfirm,
+  scryerExternalIds,
   scryerFooter,
   scryerIsMissing,
   scryerPosterStatus,
@@ -15,6 +18,7 @@ import {
 import type {
   ScryerCollection,
   ScryerEpisode,
+  ScryerMetadata,
   ScryerTitle,
   ScryerTitleDetail,
 } from "@/services/scryer-api";
@@ -189,5 +193,103 @@ describe("compareScryer", () => {
     ["size-asc", a],
   ] as const)("%s", (sort, first) => {
     expect([a, b].sort((x, y) => compareScryer(x, y, sort))[0]).toBe(first);
+  });
+});
+
+const lookup: ScryerMetadata = {
+  tvdbId: "81189",
+  smgId: 7,
+  tmdbId: 1396,
+  imdbId: " tt09 ",
+  externalIds: [{ source: "TVDB", kind: "series", value: "81189" }],
+  name: "Show",
+  year: 2008,
+  overview: "",
+  posterUrl: null,
+  runtimeMinutes: null,
+  language: "eng",
+  status: "Ended",
+  slug: "show",
+  sortTitle: null,
+  presentInLibraryIds: [],
+};
+
+describe("adding a title", () => {
+  it("kinds and deduplicates external ids", () => {
+    expect(scryerExternalIds(lookup, "SERIES")).toEqual([
+      { source: "tvdb", kind: "series", value: "81189" },
+      { source: "smg", kind: "title", value: "7" },
+      { source: "tmdb", kind: "series", value: "1396" },
+      { source: "imdb", value: "tt09" },
+    ]);
+    // A movie's TMDB id is its own, and empty ids are left out.
+    expect(
+      scryerExternalIds({ ...lookup, externalIds: [], tvdbId: "", smgId: null, imdbId: null }, "MOVIE"),
+    ).toEqual([{ source: "tmdb", value: "1396" }]);
+  });
+
+  it.each([
+    ["ALL_EPISODES", true],
+    ["NONE", false],
+    ["UNMONITORED", false],
+  ] as const)("builds the input for monitor type %s", (monitorType, monitored) => {
+    const input = scryerAddInput(lookup, "SERIES", {
+      libraryId: "lib",
+      rootFolderId: "root",
+      monitorType,
+    });
+    expect(input).toMatchObject({
+      name: "Show",
+      facet: "SERIES",
+      libraryId: "lib",
+      monitored,
+      tags: [],
+      options: { rootFolderId: "root", monitorType },
+      smgId: 7,
+      tvdbId: "81189",
+      imdbId: "tt09",
+    });
+    expect(input.options).not.toHaveProperty("libraryId");
+    expect(input.overview).toBeUndefined();
+  });
+});
+
+describe("scryerDeleteConfirm", () => {
+  const data = {
+    fingerprint: "f",
+    totalFileCount: 2,
+    requiresTypedConfirmation: false,
+    linkedFilm: null,
+  };
+  const loaded = { data, isFetching: false, error: null };
+
+  it("needs no preview to keep the files", () => {
+    const state = { isFetching: true, error: new Error("x") };
+    expect(scryerDeleteConfirm("A", false, state).disabled).toBe(false);
+  });
+
+  it("allows a delete with files only from a fresh preview", () => {
+    expect(scryerDeleteConfirm("A", true, loaded)).toMatchObject({ disabled: false });
+    expect(scryerDeleteConfirm("A", true, loaded).message).toContain("2 files");
+    expect(scryerDeleteConfirm("A", true, { ...loaded, isFetching: true }).disabled).toBe(true);
+    expect(scryerDeleteConfirm("A", true, { isFetching: true, error: null }).disabled).toBe(true);
+    expect(scryerDeleteConfirm("A", true, { ...loaded, error: new Error("Refused") })).toEqual({
+      message: "Refused",
+      disabled: true,
+    });
+  });
+
+  it("says so when there is no file", () => {
+    const empty = { ...loaded, data: { ...data, totalFileCount: 0 } };
+    expect(scryerDeleteConfirm("A", true, empty).message).toContain("no files on disk");
+  });
+
+  it.each([
+    [{ requiresTypedConfirmation: true }],
+    [{ linkedFilm: { __typename: "LinkedFilmPreviewPayload" } }],
+  ])("leaves %j to Scryer", (guard) => {
+    const confirm = scryerDeleteConfirm("A", true, { ...loaded, data: { ...data, ...guard } });
+    expect(confirm.disabled).toBe(true);
+    expect(confirm.message).toContain("web app");
   });
 });

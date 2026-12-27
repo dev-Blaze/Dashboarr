@@ -97,6 +97,17 @@ describe("prune orphaned keys on instance delete (#402)", () => {
     expect(getJSON<Record<string, LastUsedAdd>>(STORAGE_KEY)?.["radarr:stay"]?.qualityProfileId).toBe(2);
   });
 
+  it("drops the instance's scoped entries too, and only those", () => {
+    const store = useAddDefaultsStore.getState();
+    const key = addDefaultsKey("scryer", "a");
+    store.remember(`${key}:lib1`, { qualityProfileId: "4k" });
+    store.remember(addDefaultsKey("scryer", "ab"), { qualityProfileId: "hd" });
+
+    store.prune(key);
+
+    expect(Object.keys(useAddDefaultsStore.getState().lastUsed)).toEqual(["scryer:ab"]);
+  });
+
   it("is a no-op for a key that was never stored", () => {
     const store = useAddDefaultsStore.getState();
     store.remember(addDefaultsKey("radarr", "a"), { qualityProfileId: 1 });

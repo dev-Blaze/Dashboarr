@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Modal, View, Text, Platform } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { cssInterop } from "nativewind";
@@ -31,8 +31,9 @@ cssInterop(KeyboardAwareScrollView, {
   contentContainerClassName: "contentContainerStyle",
 });
 
-export interface AddMediaSheetCommonState {
-  qualityProfileId: number;
+// Scryer's profile ids are strings; the *arr services use numbers.
+export interface AddMediaSheetCommonState<Id extends string | number = number> {
+  qualityProfileId: Id;
   rootFolderPath: string;
   selectedTags: number[];
   searchOnAdd: boolean;
@@ -44,14 +45,14 @@ interface MediaImage {
   remoteUrl: string;
 }
 
-interface QualityProfile {
-  id: number;
+interface QualityProfile<Id> {
+  id: Id;
   name: string;
 }
 
 interface RootFolder {
   path: string;
-  freeSpace: number;
+  freeSpace?: number;
 }
 
 interface MediaTag {
@@ -59,7 +60,7 @@ interface MediaTag {
   label: string;
 }
 
-interface AddMediaSheetProps {
+interface AddMediaSheetProps<Id extends string | number> {
   visible: boolean;
   onClose: () => void;
   result: {
@@ -68,7 +69,9 @@ interface AddMediaSheetProps {
     overview?: string;
     images: MediaImage[];
   } | null;
-  serviceId: "radarr" | "sonarr" | "lidarr";
+  serviceId: "radarr" | "sonarr" | "lidarr" | "scryer";
+  /** Narrows the remembered last-used picks within an instance (Scryer: per library). */
+  memoryScope?: string;
   /** Scopes which instance's stored defaults preselect the Quality Profile and
    *  Root Folder. Omit to follow the active instance for `serviceId`. */
   instanceId?: string;
@@ -76,22 +79,24 @@ interface AddMediaSheetProps {
   submitLabel: string;
   metaLine?: string;
   placeholderIcon: LucideIcon;
-  profiles: QualityProfile[] | undefined;
+  profiles: QualityProfile<Id>[] | undefined;
   folders: RootFolder[] | undefined;
   tags: MediaTag[] | undefined;
   isSubmitting: boolean;
-  onSubmit: (state: AddMediaSheetCommonState) => void;
+  onSubmit: (state: AddMediaSheetCommonState<Id>) => void;
   /** Service-specific Select/Toggle fields rendered between Quality Profile and Tags. */
   children?: ReactNode;
   /** Optional toggle rendered after Quality Profile, before `children` (e.g. Sonarr's Season Folder). */
-  searchToggleDescription: string;
+  /** Omit to hide the "Start Search on Add" toggle. */
+  searchToggleDescription?: string;
 }
 
-export function AddMediaSheet({
+export function AddMediaSheet<Id extends string | number = number>({
   visible,
   onClose,
   result,
   serviceId,
+  memoryScope,
   instanceId,
   sheetTitle,
   submitLabel,
@@ -104,12 +109,17 @@ export function AddMediaSheet({
   onSubmit,
   children,
   searchToggleDescription,
-}: AddMediaSheetProps) {
-  const [qualityProfileId, setQualityProfileId] = useState<number | undefined>();
+}: AddMediaSheetProps<Id>) {
+  const [qualityProfileId, setQualityProfileId] = useState<Id | undefined>();
   const [rootFolderPath, setRootFolderPath] = useState<string | undefined>();
   const [selectedTags, setSelectedTags] = useState<number[] | undefined>();
   const [searchOnAdd, setSearchOnAdd] = useState<boolean | undefined>();
   const [tagBusy, setTagBusy] = useState(false);
+  // Profile and folder picks belong to one library.
+  useEffect(() => {
+    setQualityProfileId(undefined);
+    setRootFolderPath(undefined);
+  }, [memoryScope]);
   const footerPadding = useSheetBottomPadding();
   const keyboardBottomOffset = useArrTagPickerBottomOffset();
 
@@ -123,25 +133,23 @@ export function AddMediaSheet({
   // way Radarr's own web UI does (#341). Precedence below is: in-sheet pick >
   // last-used (if it still exists on the server) > Settings default > first in
   // list, so the Settings default still applies until the first add.
-  const lastUsedKey = inst ? addDefaultsKey(serviceId, inst.id) : null;
+  const lastUsedKey = inst
+    ? addDefaultsKey(serviceId, inst.id) + (memoryScope ? `:${memoryScope}` : "")
+    : null;
   const lastUsed = useAddDefaultsStore((s) => (lastUsedKey ? s.lastUsed[lastUsedKey] : undefined));
   const rememberLastUsed = useAddDefaultsStore((s) => s.remember);
 
   const storedProfileId = inst?.defaultQualityProfileId;
-  const defaultProfileId =
-    storedProfileId != null && profiles?.some((p) => p.id === storedProfileId)
-      ? storedProfileId
-      : profiles?.[0]?.id;
+  const defaultProfileId = (
+    profiles?.find((p) => p.id === storedProfileId) ?? profiles?.[0]
+  )?.id;
   const storedFolderPath = inst?.defaultRootFolderPath;
   const defaultFolderPath =
     storedFolderPath != null && folders?.some((f) => f.path === storedFolderPath)
       ? storedFolderPath
       : folders?.[0]?.path;
 
-  const lastProfileId =
-    lastUsed?.qualityProfileId != null && profiles?.some((p) => p.id === lastUsed.qualityProfileId)
-      ? lastUsed.qualityProfileId
-      : undefined;
+  const lastProfileId = profiles?.find((p) => p.id === lastUsed?.qualityProfileId)?.id;
   const lastFolderPath =
     lastUsed?.rootFolderPath != null && folders?.some((f) => f.path === lastUsed.rootFolderPath)
       ? lastUsed.rootFolderPath
@@ -247,7 +255,8 @@ export function AddMediaSheet({
               folders?.map((f) => ({
                 value: f.path,
                 label: f.path,
-                description: `${formatBytes(f.freeSpace)} free`,
+                description:
+                  f.freeSpace === undefined ? undefined : `${formatBytes(f.freeSpace)} free`,
               })) ?? []
             }
             onChange={setRootFolderPath}
@@ -267,24 +276,28 @@ export function AddMediaSheet({
           {children}
 
           {/* Shown even with zero tags, so the first one can be created (#485). */}
-          <ArrTagPicker
-            service={serviceId}
-            instanceId={instanceId}
-            tags={tags}
-            selected={effectiveTags}
-            onChange={setSelectedTags}
-            onBusyChange={setTagBusy}
-            className="my-3"
-          />
+          {serviceId === "scryer" ? null : (
+            <ArrTagPicker
+              service={serviceId}
+              instanceId={instanceId}
+              tags={tags}
+              selected={effectiveTags}
+              onChange={setSelectedTags}
+              onBusyChange={setTagBusy}
+              className="my-3"
+            />
+          )}
 
-          <Toggle
-            label="Start Search on Add"
-            description={searchToggleDescription}
-            value={effectiveSearchOnAdd}
-            onValueChange={setSearchOnAdd}
-          />
+          {searchToggleDescription ? (
+            <Toggle
+              label="Start Search on Add"
+              description={searchToggleDescription}
+              value={effectiveSearchOnAdd}
+              onValueChange={setSearchOnAdd}
+            />
+          ) : null}
 
-          {selectedFolder ? (
+          {selectedFolder?.freeSpace !== undefined ? (
             <Text className="text-zinc-600 text-xs mt-4">
               {formatBytes(selectedFolder.freeSpace)} free on {selectedFolder.path}
             </Text>

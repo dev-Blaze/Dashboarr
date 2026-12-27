@@ -1,5 +1,6 @@
 import { Pressable, Text, View } from "react-native";
-import { Bookmark, Search } from "lucide-react-native";
+import { useRouter } from "expo-router";
+import { Bookmark, Search, UserSearch } from "lucide-react-native";
 import { ErrorBanner } from "@/components/common/error-banner";
 import { CollapsibleCard } from "@/components/ui/collapsible-card";
 import { Icon } from "@/components/ui/icon";
@@ -29,8 +30,20 @@ export function ScryerSeasonCard({
   title: ScryerTitleDetail;
   instanceId?: string;
 }) {
+  const router = useRouter();
   const monitor = useScryerChildMonitor(title.id, season.id, instanceId);
   const autoSearch = useScryerAutoSearch(instanceId);
+  const openReleases = (seasonNumber: number, episode?: string) =>
+    router.push({
+      pathname: "/scryer-title/releases/[id]",
+      params: {
+        id: title.id,
+        title: title.name,
+        season: String(seasonNumber),
+        ...(episode ? { episode } : {}),
+        ...(instanceId ? { instanceId } : {}),
+      },
+    });
   const label = collectionLabel(season);
   const number = seasonNumberOf(season);
   const onDisk = season.episodesOnDisk ?? 0;
@@ -52,12 +65,19 @@ export function ScryerSeasonCard({
             }
           />
           {number === null ? null : (
-            <RowButton
-              icon={Search}
-              label={`Automatic search for ${label}`}
-              disabled={autoSearch.isPending}
-              onPress={() => autoSearch.mutate({ titleId: title.id, seasonNumber: number })}
-            />
+            <>
+              <RowButton
+                icon={Search}
+                label={`Automatic search for ${label}`}
+                disabled={autoSearch.isPending}
+                onPress={() => autoSearch.mutate({ titleId: title.id, seasonNumber: number })}
+              />
+              <RowButton
+                icon={UserSearch}
+                label={`Interactive search for ${label}`}
+                onPress={() => openReleases(number)}
+              />
+            </>
           )}
         </View>
       }
@@ -75,9 +95,11 @@ export function ScryerSeasonCard({
       {/* Mounted only while expanded, so episodes load on demand. */}
       <EpisodeList
         collectionId={season.id}
+        seasonNumber={number}
         instanceId={instanceId}
         monitor={monitor}
         autoSearch={autoSearch}
+        openReleases={openReleases}
       />
     </CollapsibleCard>
   );
@@ -85,14 +107,18 @@ export function ScryerSeasonCard({
 
 function EpisodeList({
   collectionId,
+  seasonNumber,
   instanceId,
   monitor,
   autoSearch,
+  openReleases,
 }: {
   collectionId: string;
+  seasonNumber: number | null;
   instanceId?: string;
   monitor: ReturnType<typeof useScryerChildMonitor>;
   autoSearch: ReturnType<typeof useScryerAutoSearch>;
+  openReleases: (seasonNumber: number, episode?: string) => void;
 }) {
   const { data, isLoading, error } = useScryerEpisodes(collectionId, instanceId);
   const today = localDateKey();
@@ -131,6 +157,13 @@ function EpisodeList({
               disabled={autoSearch.isPending}
               onPress={() => autoSearch.mutate({ episodeId: e.id })}
             />
+            {seasonNumber === null || !e.episodeNumber ? null : (
+              <RowButton
+                icon={UserSearch}
+                label={`Interactive search for ${name}`}
+                onPress={() => openReleases(seasonNumber, e.episodeNumber!)}
+              />
+            )}
           </View>
         );
       })}

@@ -15,6 +15,8 @@ interface ConfirmModalProps {
   tone?: ConfirmTone;
   confirmLabel?: string;
   cancelLabel?: string;
+  /** Holds the confirm button while what it would act on is still loading. */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   /**
@@ -34,6 +36,7 @@ export function ConfirmModal({
   tone = "default",
   confirmLabel,
   cancelLabel = "Cancel",
+  confirmDisabled,
   onConfirm,
   onCancel,
   onClosed,
@@ -90,6 +93,7 @@ export function ConfirmModal({
               label={resolvedConfirmLabel}
               variant={isDanger ? "danger" : "primary"}
               onPress={onConfirm}
+              disabled={confirmDisabled}
               className="flex-1"
             />
           </View>

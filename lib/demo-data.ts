@@ -3,7 +3,9 @@ import { getDateOffset } from "@/lib/utils";
 import type {
   ScryerEpisode,
   ScryerHistoryEvent,
+  ScryerMetadata,
   ScryerQueue,
+  ScryerReleaseResult,
   ScryerQueueRow,
   ScryerTitle,
   ScryerTitleDetail,
@@ -4508,6 +4510,74 @@ function demoScryerQueueRow(
   };
 }
 
+// One new result and one already in the demo library.
+const DEMO_SCRYER_LOOKUP: ScryerMetadata[] = [
+  ["Tidewater Signal", 2024, []] as const,
+  ["Cold Harbor Run", 2024, ["demo-library"]] as const,
+].map(([name, year, present], i) => ({
+  tvdbId: String(900 + i),
+  smgId: 900 + i,
+  tmdbId: 900 + i,
+  imdbId: null,
+  externalIds: [],
+  name,
+  year,
+  overview: "A demo lookup result.",
+  posterUrl: null,
+  runtimeMinutes: 100,
+  language: "eng",
+  status: "Released",
+  slug: null,
+  sortTitle: null,
+  presentInLibraryIds: [...present],
+}));
+
+function demoScryerAddOptions(facet: string) {
+  const path = `/data/${facet.toLowerCase()}`;
+  return {
+    libraries: [
+      {
+        id: "demo-library",
+        name: "Demo",
+        isDefault: true,
+        qualityProfileId: "1080p",
+        defaultMonitorType: facet === "MOVIE" ? "MONITORED" : "FUTURE_EPISODES",
+        roots: [{ id: "demo-root", path, isDefault: true }],
+      },
+    ],
+    qualityProfileSettings: {
+      profiles: [
+        { id: "1080p", name: "1080P" },
+        { id: "4k", name: "4K" },
+      ],
+    },
+  };
+}
+
+const DEMO_SCRYER_RELEASES: ScryerReleaseResult[] = (
+  [
+    ["Demo.Release.2160p.WEB-DL.H265-DEMO", "2160p", 14_000_000_000, false],
+    ["Demo.Release.1080p.BluRay.x264-DEMO", "1080p", 8_000_000_000, true],
+    ["Demo.Release.720p.WEBRip.x264-DEMO", "720p", 3_000_000_000, true],
+  ] as const
+).map(([title, quality, sizeBytes, allowed], i) => ({
+  source: "Demo Indexer",
+  title,
+  sourceKind: "TORRENT_FILE",
+  sizeBytes,
+  publishedAt: new Date(Date.now() - (i + 1) * 86_400_000).toISOString(),
+  seeders: 40 - i * 10,
+  leechers: 3,
+  candidateToken: `demo-token-${i}`,
+  parsedRelease: { quality, releaseGroup: "DEMO" },
+  qualityProfileDecision: {
+    allowed,
+    blockCodes: allowed ? [] : ["quality_not_allowed"],
+    releaseScore: 100 - i,
+  },
+  queueScope: {},
+}));
+
 const DEMO_SCRYER_QUEUE: ScryerQueue = {
   downloadQueuePage: {
     ready: true,
@@ -5144,7 +5214,9 @@ export function getDemoResponse(
             query: string;
             variables?: {
               facet?: string;
+              type?: string;
               id?: string;
+              titleId?: string;
               collectionId?: string;
               filter?: { titleIds?: string[] };
             };
@@ -5174,6 +5246,38 @@ export function getDemoResponse(
           return { data: DEMO_SCRYER_QUEUE };
         case "ScryerWantedCount":
           return { data: { wantedItems: { totalCount: 4 } } };
+        case "ScryerLookup":
+          // The second one is in the movie library.
+          return {
+            data: {
+              searchMetadata: DEMO_SCRYER_LOOKUP.slice(0, request.variables?.type === "MOVIE" ? 2 : 1),
+            },
+          };
+        case "ScryerAddOptions":
+          return { data: demoScryerAddOptions(request.variables?.facet ?? "MOVIE") };
+        case "ScryerAddTitle":
+          return { data: { addTitle: { reusedExistingTitle: false } } };
+        case "ScryerStartReleaseSearch":
+          return { data: { startInteractiveReleaseSearch: { id: "demo-search" } } };
+        case "ScryerReleaseSearchState":
+          return { data: { interactiveReleaseSearch: { state: "COMPLETED" } } };
+        case "ScryerReleaseSearch":
+          return { data: { interactiveReleaseSearch: { results: DEMO_SCRYER_RELEASES } } };
+        case "ScryerGrab":
+          return { data: { queueExistingTitleDownload: { status: "QUEUED", conflict: null } } };
+        case "ScryerDeletePreview": {
+          const title = demoScryerDetail(request.variables?.titleId ?? "");
+          return {
+            data: {
+              deleteTitlePreview: {
+                fingerprint: "demo",
+                totalFileCount: title?.episodesOnDisk ?? (title?.sizeBytes ? 1 : 0),
+                requiresTypedConfirmation: false,
+                linkedFilm: null,
+              },
+            },
+          };
+        }
         case "ScryerHistory": {
           const ids = request.variables?.filter?.titleIds;
           const items = DEMO_SCRYER_HISTORY.filter((e) => !ids || ids.includes(e.titleId));

@@ -1,7 +1,16 @@
 import { Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { Bookmark, Clapperboard, History, Search } from "lucide-react-native";
+import {
+  Bookmark,
+  Clapperboard,
+  History,
+  MoreHorizontal,
+  Search,
+  Trash2,
+} from "lucide-react-native";
 import { BackHeader } from "@/components/common/back-header";
+import { ConfirmModal } from "@/components/common/confirm-modal";
+import { ReleaseSearchSheet } from "@/components/common/release-search-sheet";
 import { ErrorBanner } from "@/components/common/error-banner";
 import { ExpandableText } from "@/components/common/expandable-text";
 import { MediaActionBar } from "@/components/common/media-action-bar";
@@ -11,18 +20,25 @@ import { MediaStatsStrip } from "@/components/common/media-stats-strip";
 import { usePullToRefresh } from "@/components/common/pull-to-refresh";
 import { ScreenWrapper } from "@/components/common/screen-wrapper";
 import { ScryerSeasonCard } from "@/components/scryer/season-card";
+import { ActionSheet } from "@/components/ui/action-sheet";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Icon } from "@/components/ui/icon";
 import { SectionLabel } from "@/components/ui/section-label";
 import { useInstanceTarget } from "@/hooks/use-instance-target";
+import { useModalFlow } from "@/hooks/use-modal-flow";
 import {
   useScryerAutoSearch,
+  useScryerDelete,
+  useScryerDeletePreview,
+  useScryerImportRefresh,
   useScryerMonitor,
   useScryerTitle,
 } from "@/hooks/use-scryer";
 import { useServiceImage } from "@/hooks/use-service-image";
 import {
+  scryerDeleteConfirm,
   scryerMetaLine,
   scryerRatings,
   scryerStats,
@@ -30,7 +46,7 @@ import {
   sortNumerically,
 } from "@/lib/scryer-normalize";
 import { formatBytes } from "@/lib/utils";
-import type { ScryerFacet } from "@/services/scryer-api";
+import { isStaleDeletePreview, type ScryerFacet } from "@/services/scryer-api";
 
 export default function ScryerTitleScreen() {
   const { id, instanceId, facet } = useLocalSearchParams<{
@@ -42,11 +58,25 @@ export default function ScryerTitleScreen() {
   const { data: title, isLoading, error } = useScryerTitle(id, instanceId, facet);
   const monitor = useScryerMonitor(instanceId);
   const autoSearch = useScryerAutoSearch(instanceId);
+  const remove = useScryerDelete(instanceId);
+  const flow = useModalFlow<{
+    search: void;
+    actions: void;
+    confirmDelete: "keep" | "withFiles";
+  }>();
+  const withFiles = flow.payload("confirmDelete") === "withFiles";
+  const preview = useScryerDeletePreview(
+    id,
+    withFiles && flow.isOpen("confirmDelete"),
+    instanceId,
+  );
   const { instanceId: target } = useInstanceTarget("scryer", instanceId);
-  const { refreshing, onRefresh } = usePullToRefresh([
+  const queryKeys = [
     ["scryer", target, "title", id],
     ["scryer", target, "season"],
-  ]);
+  ];
+  const { refreshing, onRefresh } = usePullToRefresh(queryKeys);
+  useScryerImportRefresh(queryKeys, id, instanceId);
   const poster = useServiceImage(
     title?.posterUrl ? { url: title.posterUrl, remoteUrl: "" } : undefined,
     "scryer",
@@ -78,6 +108,23 @@ export default function ScryerTitleScreen() {
   const { ratings, links } = scryerRatings(title);
   const badge = scryerStatusBadge(title);
   const isMovie = title.facet === "MOVIE";
+  const confirm = scryerDeleteConfirm(title.name, withFiles, preview);
+
+  const handleDelete = () => {
+    const fingerprint = withFiles ? preview.data?.fingerprint : undefined;
+    // Never fall back to a keep-files delete when the user chose files.
+    if (withFiles && !fingerprint) return;
+    flow.close();
+    remove.mutate(
+      { titleId: title.id, facet: title.facet, fingerprint },
+      {
+        onSuccess: () => flow.back(),
+        onError: (err) => {
+          if (isStaleDeletePreview(err)) flow.open("confirmDelete", "withFiles");
+        },
+      },
+    );
+  };
 
   return (
     <ScreenWrapper edgeToEdge refreshing={refreshing} onRefresh={onRefresh}>
@@ -121,7 +168,7 @@ export default function ScryerTitleScreen() {
               icon: Search,
               label: "Search",
               loading: autoSearch.isPending,
-              onPress: () => autoSearch.mutate({ titleId: title.id }),
+              onPress: () => flow.open("search"),
             },
             {
               key: "history",
@@ -132,6 +179,13 @@ export default function ScryerTitleScreen() {
                   pathname: "/scryer-title/history/[id]",
                   params: { id, title: title.name, ...(instanceId ? { instanceId } : {}) },
                 }),
+            },
+            {
+              key: "more",
+              icon: MoreHorizontal,
+              label: "More",
+              loading: remove.isPending,
+              onPress: () => flow.open("actions"),
             },
           ]}
         />
@@ -177,6 +231,50 @@ export default function ScryerTitleScreen() {
           </View>
         )}
       </View>
+
+      <ReleaseSearchSheet
+        {...flow.bind("search")}
+        subtitle={title.name}
+        onAutomaticSearch={() => autoSearch.mutate({ titleId: title.id })}
+        onInteractiveSearch={() =>
+          flow.whenClear(() =>
+            router.push({
+              pathname: "/scryer-title/releases/[id]",
+              params: { id, title: title.name, ...(instanceId ? { instanceId } : {}) },
+            }),
+          )
+        }
+      />
+
+      <ActionSheet
+        {...flow.bind("actions")}
+        title={title.name}
+        actions={[
+          {
+            label: "Delete",
+            subtitle: "Keep the files on disk",
+            icon: <Icon icon={Trash2} size={18} color="#ef4444" />,
+            variant: "danger",
+            onPress: () => flow.open("confirmDelete", "keep"),
+          },
+          {
+            label: "Delete + Files",
+            icon: <Icon icon={Trash2} size={18} color="#ef4444" />,
+            variant: "danger",
+            onPress: () => flow.open("confirmDelete", "withFiles"),
+          },
+        ]}
+      />
+
+      <ConfirmModal
+        {...flow.bind("confirmDelete")}
+        title={withFiles ? "Delete title + files?" : "Delete title?"}
+        message={confirm.message}
+        confirmDisabled={confirm.disabled}
+        tone="danger"
+        icon={Trash2}
+        onConfirm={handleDelete}
+      />
     </ScreenWrapper>
   );
 }

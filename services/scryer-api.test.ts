@@ -8,6 +8,14 @@ jest.mock("@/store/config-store", () => ({
 
 import { serviceRequest } from "@/lib/http-client";
 import {
+  addScryerTitle,
+  deleteScryerTitle,
+  getScryerAddOptions,
+  getScryerDeletePreview,
+  grabScryerRelease,
+  isStaleDeletePreview,
+  lookupScryerMetadata,
+  searchScryerReleases,
   getScryerEpisodes,
   getScryerFacets,
   getScryerImageUrl,
@@ -30,6 +38,103 @@ beforeEach(() => mockRequest.mockReset());
 
 const sent = () =>
   JSON.parse(mockRequest.mock.calls[0][2].body) as { query: string; variables?: unknown };
+
+describe("searchScryerReleases", () => {
+  const RESULT = { title: "r" };
+  let states: (string | null)[];
+  let results: unknown[];
+
+  const operations = () =>
+    mockRequest.mock.calls.map(([, , o]) => /(?:query|mutation) (\w+)/.exec(JSON.parse(o.body).query)![1]);
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    states = ["RUNNING", "COMPLETED"];
+    results = [RESULT];
+    mockRequest.mockImplementation(async (_service, _path, options) => {
+      const { query } = JSON.parse(options.body);
+      if (query.includes("ScryerStartReleaseSearch")) {
+        return { data: { startInteractiveReleaseSearch: { id: "job" } } };
+      }
+      if (query.includes("ScryerReleaseSearchState")) {
+        const state = states.length > 1 ? states.shift() : states[0];
+        return { data: { interactiveReleaseSearch: state ? { state } : null } };
+      }
+      if (query.includes("ScryerCancelReleaseSearch")) return { data: {} };
+      return { data: { interactiveReleaseSearch: { results } } };
+    });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it("polls the state, then reads the results once", async () => {
+    const search = searchScryerReleases({ titleId: "t1", season: "2" });
+    await jest.advanceTimersByTimeAsync(4000);
+    await expect(search).resolves.toEqual([RESULT]);
+    expect(sent().variables).toEqual({ input: { titleId: "t1", season: "2", limit: 200 } });
+    expect(operations()).toEqual([
+      "ScryerStartReleaseSearch",
+      "ScryerReleaseSearchState",
+      "ScryerReleaseSearchState",
+      "ScryerReleaseSearch",
+    ]);
+  });
+
+  it("cancels the server job when aborted, without the aborted signal", async () => {
+    states = ["RUNNING"];
+    const controller = new AbortController();
+    const search = searchScryerReleases({ titleId: "t1" }, "i1", controller.signal);
+    const failed = expect(search).rejects.toMatchObject({ name: "AbortError" });
+    await jest.advanceTimersByTimeAsync(2000);
+    controller.abort();
+    mockRequest.mockRejectedValueOnce(new DOMException("Aborted", "AbortError"));
+    await jest.advanceTimersByTimeAsync(2000);
+    await failed;
+    expect(operations().at(-1)).toBe("ScryerCancelReleaseSearch");
+    expect(mockRequest.mock.calls.at(-1)![2].signal).toBeUndefined();
+  });
+
+  it("survives a failed poll without cancelling", async () => {
+    states = ["COMPLETED"];
+    const reply = mockRequest.getMockImplementation()!;
+    let failed = false;
+    mockRequest.mockImplementation(async (service, path, options) => {
+      if (!failed && options.body.includes("ScryerReleaseSearchState")) {
+        failed = true;
+        throw new Error("Network request failed");
+      }
+      return reply(service, path, options);
+    });
+    const search = searchScryerReleases({ titleId: "t1" });
+    await jest.advanceTimersByTimeAsync(4000);
+    await expect(search).resolves.toEqual([RESULT]);
+    expect(operations()).not.toContain("ScryerCancelReleaseSearch");
+  });
+
+  it("keeps partial results at the client's time limit", async () => {
+    states = ["RUNNING"];
+    const search = searchScryerReleases({ titleId: "t1" });
+    await jest.advanceTimersByTimeAsync(92_000);
+    await expect(search).resolves.toEqual([RESULT]);
+    expect(operations().slice(-2)).toEqual(["ScryerReleaseSearch", "ScryerCancelReleaseSearch"]);
+  });
+
+  it("times out when nothing arrived", async () => {
+    states = ["RUNNING"];
+    results = [];
+    const failed = expect(searchScryerReleases({ titleId: "t1" })).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    await jest.advanceTimersByTimeAsync(92_000);
+    await failed;
+  });
+
+  it("fails when the job is gone", async () => {
+    states = [null];
+    const failed = expect(searchScryerReleases({ titleId: "t1" })).rejects.toThrow("expired");
+    await jest.advanceTimersByTimeAsync(2000);
+    await failed;
+  });
+});
 
 describe("scryer-api", () => {
   it("reads a whole facet in one lean query", async () => {
@@ -154,14 +259,83 @@ describe("scryer-api", () => {
       getScryerWantedCount().catch(() => {}),
       getScryerEpisodes("c1").catch(() => {}),
       getScryerHistory(),
+      getScryerDeletePreview("t1").catch(() => {}),
     ]);
     for (const [, , options] of mockRequest.mock.calls) {
       expect(options.body).not.toMatch(/searchMetadata|searchReleases/);
     }
   });
 
+  it("looks titles up by facet", async () => {
+    mockRequest.mockResolvedValue({ data: { searchMetadata: [] } });
+    await lookupScryerMetadata("dune", "MOVIE");
+    expect(sent().variables).toEqual({ query: "dune", type: "MOVIE" });
+  });
+
+  it("flattens the add options", async () => {
+    const library = { id: "a", name: "Anime", roots: [] };
+    mockRequest.mockResolvedValue({
+      data: { libraries: [library], qualityProfileSettings: { profiles: [{ id: "4k", name: "4K" }] } },
+    });
+    await expect(getScryerAddOptions("ANIME")).resolves.toEqual({
+      libraries: [library],
+      profiles: [{ id: "4k", name: "4K" }],
+    });
+  });
+
+  const refusal = [{ message: "unauthorized", extensions: { code: "UNAUTHORIZED" } }];
+  it.each([
+    ["a refused request", { data: null, errors: refusal }],
+    ["partial data", { data: { libraries: [] }, errors: refusal }],
+    ["no manageable library", { data: { libraries: [], qualityProfileSettings: { profiles: [] } } }],
+  ])("says the key may not add on %s", async (_, response) => {
+    mockRequest.mockResolvedValue(response);
+    await expect(getScryerAddOptions("ANIME")).rejects.toMatchObject({
+      status: 403,
+      message: "This API key is not allowed to add titles here.",
+    });
+  });
+
+  it("deletes files only with a preview fingerprint", async () => {
+    mockRequest.mockResolvedValue({ data: {} });
+    await deleteScryerTitle("t1");
+    expect(sent().variables).toEqual({ input: { titleId: "t1", deleteFilesOnDisk: false } });
+    mockRequest.mockClear();
+    await deleteScryerTitle("t1", "abc");
+    expect(sent().variables).toEqual({
+      input: { titleId: "t1", deleteFilesOnDisk: true, previewFingerprint: "abc" },
+    });
+  });
+
+  it("recognises a stale delete preview", async () => {
+    mockRequest.mockResolvedValue({
+      errors: [{ message: "stale", extensions: { reason: "TITLE_DELETE_PREVIEW_STALE" } }],
+    });
+    const error = await deleteScryerTitle("t1", "old").catch((e: unknown) => e);
+    expect(isStaleDeletePreview(error)).toBe(true);
+    expect(isStaleDeletePreview(new Error("other"))).toBe(false);
+  });
+
+  it("treats a grab conflict as a failure", async () => {
+    const input = { titleId: "t1", candidateToken: "tok", scope: { title: true } };
+    mockRequest.mockResolvedValueOnce({
+      data: { queueExistingTitleDownload: { status: "QUEUED", conflict: null } },
+    });
+    await expect(grabScryerRelease(input)).resolves.toBeUndefined();
+    expect(sent().variables).toEqual({ input });
+    mockRequest.mockResolvedValueOnce({
+      data: {
+        queueExistingTitleDownload: { status: "CONFLICT", conflict: { sourceTitle: "Old.One" } },
+      },
+    });
+    await expect(grabScryerRelease(input)).rejects.toThrow("Already downloading: Old.One");
+  });
+
   it.each([
     ["monitor", () => setScryerMonitored("titleId", "t1", true)],
+    ["add", () => addScryerTitle({} as Parameters<typeof addScryerTitle>[0])],
+    ["grab", () => grabScryerRelease({ titleId: "t", candidateToken: "c", scope: { title: true } })],
+    ["delete", () => deleteScryerTitle("t1")],
     ["search", () => searchScryer({ titleId: "t1" })],
     ["season", () => setScryerMonitored("collectionId", "s1", true)],
     ["episode", () => setScryerMonitored("episodeId", "e1", true)],

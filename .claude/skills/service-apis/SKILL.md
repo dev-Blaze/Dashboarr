@@ -39,8 +39,10 @@ When implementing or debugging a service integration, consult the upstream API d
 Notes:
 - **Scryer quirks**, verified against `scryer-v0.24.0`:
   - **Refusals and rate limits are HTTP 200.** Branch on `extensions.code` (`UNAUTHORIZED` means forbidden). `lib/graphql.ts` maps it to a status so React Query stops retrying.
+  - **Search fields share a 30-per-minute bucket per client IP** (`searchMetadata`, `searchReleases`, …), matched as a substring of the query text. Keep them out of polled or routinely opened documents.
   - **`movieAvailability` is resolved per title.** Never select it in a list.
   - **The queue is two roots.** `downloadQueuePage` holds only active downloads; importing and blocked items are in `downloadImport`, which needs the resolve-imports permission.
+  - **An import has no event.** Its row leaves the queue, or turns `IMPORTED_SEEDING` and stays while it seeds. The server reads its clients every 10 s.
   - **`deleteDownload` only queues the removal** and always answers `removed: false`.
   - **Automatic search needs `intent: AUTOMATIC`**, or a title that already has a file resolves to no targets.
   - **Image URLs are public and root-relative**, including any base path. Never append the key.

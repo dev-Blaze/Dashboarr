@@ -3,7 +3,7 @@ import { SERVICE_DEFAULTS, type ServiceId } from "@/lib/constants";
 
 export interface GraphqlErrorEntry {
   message?: string;
-  extensions?: { code?: string };
+  extensions?: { code?: string; reason?: string };
 }
 
 export interface GraphqlEnvelope<T> {

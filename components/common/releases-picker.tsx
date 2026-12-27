@@ -5,7 +5,7 @@ import { Icon } from "@/components/ui/icon";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ArrRelease, SonarrRelease, ArrCustomFilter } from "@/lib/types";
 import { ReleaseListItem } from "@/components/common/release-list-item";
-import { ReleaseDetailSheet } from "@/components/common/release-detail-sheet";
+import { ReleaseDetailSheet, type ReleaseGrab } from "@/components/common/release-detail-sheet";
 import { FilterSortButton } from "@/components/common/filter-sort-button";
 import {
   FilterSortSheet,
@@ -29,8 +29,9 @@ import { applyArrCustomFilter } from "@/lib/arr-custom-filters";
 type Release = ArrRelease | SonarrRelease;
 
 interface ReleasesPickerProps {
-  service: "radarr" | "sonarr";
+  service: "radarr" | "sonarr" | "scryer";
   query: UseQueryResult<Release[], Error>;
+  onGrab?: ReleaseGrab;
   instanceId?: string;
 }
 
@@ -73,6 +74,12 @@ const RELEASE_SEARCH_LABELS: SearchResultsLabels = {
   filteredEmptyTitle: "No releases match filters",
 };
 
+// Scryer manages its own indexers.
+const SCRYER_SEARCH_LABELS: SearchResultsLabels = {
+  ...RELEASE_SEARCH_LABELS,
+  emptyMessage: "Indexers returned 0 results. Pull to retry or check Scryer's indexers.",
+};
+
 const releaseKey = (r: Release) => r.guid;
 
 function sortReleases(list: Release[], key: ReleasesSortKey): Release[] {
@@ -105,6 +112,7 @@ function sortReleases(list: Release[], key: ReleasesSortKey): Release[] {
 export function ReleasesPicker({
   service,
   query,
+  onGrab,
   instanceId,
 }: ReleasesPickerProps) {
   const flow = useModalFlow<{ detail: Release }>();
@@ -300,7 +308,7 @@ export function ReleasesPicker({
         items={filtered}
         keyOf={releaseKey}
         renderItem={renderItem}
-        labels={RELEASE_SEARCH_LABELS}
+        labels={service === "scryer" ? SCRYER_SEARCH_LABELS : RELEASE_SEARCH_LABELS}
         onClearFilters={handleClearFilters}
         filterSort={
           <FilterSortButton
@@ -360,6 +368,7 @@ export function ReleasesPicker({
       <ReleaseDetailSheet
         release={flow.isOpen("detail") ? (flow.payload("detail") ?? null) : null}
         service={service}
+        onGrab={onGrab}
         instanceId={instanceId}
         onClose={flow.close}
         onClosed={flow.onClosed}

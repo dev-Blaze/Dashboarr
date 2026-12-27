@@ -1,3 +1,4 @@
+import { INTERACTIVE_SEARCH_TIMEOUT } from "@/lib/constants";
 import { graphqlRequest, GraphqlError } from "@/lib/graphql";
 import { scryerImageUrl } from "@/lib/service-image-url";
 import { useConfigStore } from "@/store/config-store";
@@ -124,6 +125,123 @@ export interface ScryerHistoryEvent {
 
 export type ScryerDownloadRef = Pick<ScryerQueueRow, "clientId" | "clientType" | "downloadClientItemId">;
 
+export interface ScryerExternalId {
+  source: string;
+  kind?: string | null;
+  value: string;
+}
+
+/** One result of the metadata (TVDB/TMDB) lookup. */
+export interface ScryerMetadata {
+  tvdbId: string;
+  smgId: number | null;
+  tmdbId: number | null;
+  imdbId: string | null;
+  externalIds: ScryerExternalId[];
+  name: string;
+  year: number | null;
+  overview: string | null;
+  posterUrl: string | null;
+  runtimeMinutes: number | null;
+  language: string | null;
+  status: string | null;
+  slug: string | null;
+  sortTitle: string | null;
+  presentInLibraryIds: string[];
+}
+
+export interface ScryerLibraryOption {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  qualityProfileId: string;
+  defaultMonitorType: string;
+  roots: { id: string; path: string; isDefault: boolean }[];
+}
+
+export interface ScryerAddOptions {
+  libraries: ScryerLibraryOption[];
+  profiles: { id: string; name: string }[];
+}
+
+export type ScryerMonitorType =
+  | "MONITORED"
+  | "UNMONITORED"
+  | "FUTURE_EPISODES"
+  | "MISSING_AND_FUTURE_EPISODES"
+  | "ALL_EPISODES"
+  | "FIRST_SEASON"
+  | "PILOT"
+  | "ALL_SEASON_PILOTS"
+  | "NONE";
+
+export interface ScryerAddTitleInput {
+  name: string;
+  facet: ScryerFacet;
+  libraryId: string;
+  monitored: boolean;
+  tags: string[];
+  options: {
+    rootFolderId: string;
+    qualityProfileId?: string;
+    monitorType: ScryerMonitorType;
+  };
+  externalIds: ScryerExternalId[];
+  smgId?: number;
+  tvdbId?: string;
+  tmdbId?: number;
+  imdbId?: string;
+  year?: number;
+  overview?: string;
+  sortTitle?: string;
+  slug?: string;
+  runtimeMinutes?: number;
+  language?: string;
+  contentStatus?: string;
+}
+
+/** What a grab downloads for. Exactly one key (a GraphQL @oneOf input). */
+export type ScryerQueueScope =
+  | { episode: string }
+  | { episodeSet: string[] }
+  | { collection: string }
+  | { seriesMovie: string }
+  | { title: boolean };
+
+export interface ScryerReleaseResult {
+  source: string;
+  title: string;
+  sourceKind: string | null;
+  sizeBytes: number | null;
+  publishedAt: string | null;
+  seeders: number | null;
+  leechers: number | null;
+  candidateToken: string | null;
+  parsedRelease: { quality: string | null; releaseGroup: string | null } | null;
+  qualityProfileDecision: { allowed: boolean; blockCodes: string[]; releaseScore: number } | null;
+  // Empty for a whole title.
+  queueScope: {
+    episodeId?: string;
+    episodeIds?: string[];
+    collectionId?: string;
+    seriesMovieLinkId?: string;
+  } | null;
+}
+
+export interface ScryerReleaseSubject {
+  titleId: string;
+  // Narrow a series search; an episode needs its season.
+  season?: string;
+  episode?: string;
+}
+
+export interface ScryerDeletePreview {
+  fingerprint: string;
+  totalFileCount: number;
+  requiresTypedConfirmation: boolean;
+  linkedFilm: { __typename: string } | null;
+}
+
 // The server's maximum page. Its default is 300 and it truncates silently.
 export const SCRYER_LIBRARY_LIMIT = 10000;
 export const SCRYER_HISTORY_LIMIT = 200;
@@ -223,6 +341,70 @@ const HISTORY_QUERY = `query ScryerHistory($filter: TitleHistoryFilterInput!) {
       clientName occurredAt
     }
   }
+}`;
+
+// Spends the 30/min search budget (per client IP): call only for typed input.
+const LOOKUP_QUERY = `query ScryerLookup($query: String!, $type: MediaFacetValue!) {
+  searchMetadata(query: $query, type: $type, limit: 20) {
+    tvdbId smgId tmdbId imdbId externalIds { source kind value }
+    name year overview posterUrl runtimeMinutes language status slug sortTitle
+    presentInLibraryIds
+  }
+}`;
+
+const ADD_OPTIONS_QUERY = `query ScryerAddOptions($facet: MediaFacetValue!) {
+  libraries(facet: $facet, permission: MANAGE_TITLES) {
+    id name isDefault qualityProfileId defaultMonitorType
+    roots { id path isDefault }
+  }
+  qualityProfileSettings { profiles { id name } }
+}`;
+
+const ADD_MUTATION = `mutation ScryerAddTitle($input: AddTitleInput!) {
+  addTitle(input: $input) { reusedExistingTitle }
+}`;
+
+const START_SEARCH_MUTATION = `mutation ScryerStartReleaseSearch($input: SearchReleasesInput!) {
+  startInteractiveReleaseSearch(input: $input) { id }
+}`;
+
+// Polled: state only, so each poll does not resend every result and its token.
+const SEARCH_STATE_QUERY = `query ScryerReleaseSearchState($id: ID!) {
+  interactiveReleaseSearch(id: $id) { state }
+}`;
+
+const SEARCH_RESULTS_QUERY = `query ScryerReleaseSearch($id: ID!) {
+  interactiveReleaseSearch(id: $id) {
+    results {
+      source title sourceKind sizeBytes publishedAt seeders leechers candidateToken
+      parsedRelease { quality releaseGroup }
+      qualityProfileDecision { allowed blockCodes releaseScore }
+      queueScope {
+        ... on EpisodeScopePayload { episodeId }
+        ... on EpisodeSetScopePayload { episodeIds }
+        ... on CollectionScopePayload { collectionId }
+        ... on SeriesMovieScopePayload { seriesMovieLinkId }
+      }
+    }
+  }
+}`;
+
+const CANCEL_SEARCH_MUTATION = `mutation ScryerCancelReleaseSearch($id: ID!) {
+  cancelInteractiveReleaseSearch(id: $id) { accepted }
+}`;
+
+const GRAB_MUTATION = `mutation ScryerGrab($input: QueueDownloadInput!) {
+  queueExistingTitleDownload(input: $input) { status conflict { sourceTitle } }
+}`;
+
+const DELETE_PREVIEW_QUERY = `query ScryerDeletePreview($titleId: ID!) {
+  deleteTitlePreview(titleId: $titleId) {
+    fingerprint totalFileCount requiresTypedConfirmation linkedFilm { __typename }
+  }
+}`;
+
+const DELETE_MUTATION = `mutation ScryerDeleteTitle($input: DeleteTitleInput!) {
+  deleteTitle(input: $input) { id }
 }`;
 
 const read = <T>(
@@ -366,6 +548,134 @@ export async function removeScryerDownload(
     REMOVE_MUTATION,
     { clientId, clientType, downloadClientItemId, isHistory: false },
     instanceId,
+  );
+}
+
+export function lookupScryerMetadata(
+  query: string,
+  type: ScryerFacet,
+  instanceId?: string,
+  signal?: AbortSignal,
+) {
+  const options = { signal, timeout: 30000 };
+  return readRoot<ScryerMetadata[]>(LOOKUP_QUERY, { query, type }, instanceId, options);
+}
+
+export async function getScryerAddOptions(
+  facet: ScryerFacet,
+  instanceId?: string,
+): Promise<ScryerAddOptions> {
+  const data = await read<{
+    libraries: ScryerLibraryOption[] | null;
+    qualityProfileSettings: { profiles: ScryerAddOptions["profiles"] } | null;
+  }>(ADD_OPTIONS_QUERY, { facet }, instanceId).catch((err) => {
+    if (err?.status === 403) return null;
+    throw err;
+  });
+  // A limited key gets a refusal, partial data or just no libraries.
+  if (!data?.libraries?.length || !data.qualityProfileSettings) {
+    const message = "This API key is not allowed to add titles here.";
+    throw new GraphqlError([{ extensions: { code: "FORBIDDEN" } }], message);
+  }
+  return { libraries: data.libraries, profiles: data.qualityProfileSettings.profiles };
+}
+
+/** Returns whether the title was already there. */
+export async function addScryerTitle(input: ScryerAddTitleInput, instanceId?: string) {
+  type Added = { reusedExistingTitle: boolean };
+  return (await write<Added>(ADD_MUTATION, input, instanceId, 60000)).reusedExistingTitle;
+}
+
+const RELEASE_POLL_MS = 2000;
+
+/**
+ * Runs an interactive indexer search as a server job: start, poll, read the
+ * results once. At the client's time limit the partial results are returned.
+ * A job that is still running when this ends (abort, timeout) is cancelled.
+ */
+export async function searchScryerReleases(
+  subject: ScryerReleaseSubject,
+  instanceId?: string,
+  signal?: AbortSignal,
+): Promise<ScryerReleaseResult[]> {
+  // No signal here: an abort must still learn the job id to cancel it.
+  const { id } = await write<{ id: string }>(
+    START_SEARCH_MUTATION,
+    // 200 is the server's maximum; its default is 50.
+    { ...subject, limit: 200 },
+    instanceId,
+    30000,
+  );
+  const deadline = Date.now() + INTERACTIVE_SEARCH_TIMEOUT;
+  const expired = "The search expired on the server. Search again.";
+  let finished = false;
+
+  try {
+    while (!finished && Date.now() < deadline) {
+      // Not abortable: the next request is, so a cancel is at most this late.
+      await new Promise((resolve) => setTimeout(resolve, RELEASE_POLL_MS));
+      let job: { state: string } | null;
+      try {
+        job = await readRoot(SEARCH_STATE_QUERY, { id }, instanceId, { signal });
+      } catch (err) {
+        // A blip must not throw the search away; the deadline ends a lasting one.
+        if (signal?.aborted || err instanceof GraphqlError) throw err;
+        continue;
+      }
+      if (!job) throw new Error(expired);
+      finished = job.state !== "RUNNING";
+    }
+    const options = { signal, timeout: 30000 };
+    type Results = { results: ScryerReleaseResult[] } | null;
+    const job = await readRoot<Results>(SEARCH_RESULTS_QUERY, { id }, instanceId, options);
+    if (!job) throw new Error(expired);
+    // Nothing by the time limit is a timeout, not an empty result.
+    if (!finished && !job.results.length) {
+      throw Object.assign(new Error("Search timed out"), { name: "AbortError" });
+    }
+    return job.results;
+  } finally {
+    if (!finished) read(CANCEL_SEARCH_MUTATION, { id }, instanceId).catch(() => {});
+  }
+}
+
+/** Throws unless the release was queued: a conflict is success-shaped. */
+export async function grabScryerRelease(
+  input: { titleId: string; candidateToken: string; scope: ScryerQueueScope },
+  instanceId?: string,
+): Promise<void> {
+  const { status, conflict } = await write<{
+    status: "QUEUED" | "CONFLICT";
+    conflict: { sourceTitle: string | null } | null;
+  }>(GRAB_MUTATION, input, instanceId, 30000);
+  if (status !== "QUEUED") {
+    const current = conflict?.sourceTitle;
+    throw new Error(`Already downloading${current ? `: ${current}` : ""}`);
+  }
+}
+
+export function getScryerDeletePreview(titleId: string, instanceId?: string) {
+  const options = { timeout: 30000 };
+  return readRoot<ScryerDeletePreview>(DELETE_PREVIEW_QUERY, { titleId }, instanceId, options);
+}
+
+/** The files changed since the preview: show a new one and ask again. */
+export function isStaleDeletePreview(err: unknown): boolean {
+  return (err as Partial<GraphqlError> | null)?.errors?.[0]?.extensions?.reason ===
+    "TITLE_DELETE_PREVIEW_STALE";
+}
+
+/** Files are deleted only with the fingerprint of the preview the user saw. */
+export function deleteScryerTitle(
+  titleId: string,
+  previewFingerprint?: string,
+  instanceId?: string,
+) {
+  return write(
+    DELETE_MUTATION,
+    { titleId, deleteFilesOnDisk: !!previewFingerprint, previewFingerprint },
+    instanceId,
+    60000,
   );
 }
 
