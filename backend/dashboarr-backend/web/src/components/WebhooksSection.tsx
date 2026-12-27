@@ -13,7 +13,7 @@ export function WebhooksSection({ webhooks, now }: Props) {
       title="Recent webhooks"
       count={webhooks.length}
       hint="Newest first, last 50. Raw payloads are never shown."
-      empty="No webhook has arrived yet. Point Radarr, Sonarr, Seerr, Bazarr, Tautulli or Tracearr at this backend."
+      empty="No webhook has arrived yet. Point Radarr, Sonarr, Seerr, Bazarr, Tautulli, Tracearr or Scryer at this backend."
       isEmpty={webhooks.length === 0}
     >
       <table>

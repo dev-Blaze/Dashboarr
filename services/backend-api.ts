@@ -275,8 +275,8 @@ export async function pushConfigSnapshot(): Promise<void> {
   if (configState.demoMode) return;
 
   const instances = SERVICE_IDS.flatMap((kind) => {
-    // TrueNAS accounts and Scryer keys stay on-device: the backend polls neither.
-    if (kind === "truenas" || kind === "scryer") return [];
+    // TrueNAS accounts stay on-device. The backend has no WSS poller.
+    if (kind === "truenas") return [];
     const list = configState.serviceInstances[kind] ?? [];
     return list.map((inst) => {
       // Pi-hole's password is not a read-only stats key: it grants
@@ -294,9 +294,13 @@ export async function pushConfigSnapshot(): Promise<void> {
       // superuser email/password, i.e. full admin over the hub, and the
       // backend has no Beszel poller at all — its only Beszel call is the
       // anonymous /api/health ping, so applyAuth deliberately sends nothing.
+      //
+      // Scryer too: an API key carries its owner's rights, and the backend only
+      // pings the anonymous /health and receives webhooks.
       const shareSecrets =
         kind !== "pihole" &&
         kind !== "beszel" &&
+        kind !== "scryer" &&
         !(kind === "overseerr" && seerrUsesSession(seerrAuthMode(inst)));
       const secrets = configState.instanceSecrets[inst.id] ?? {
         apiKey: "",

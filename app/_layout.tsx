@@ -50,6 +50,7 @@ import { RestorePendingScreen } from "@/components/common/restore-pending-screen
 import { AppUpdateChecker } from "@/components/common/app-update-checker";
 import { ToastContainer } from "@/components/ui/toast";
 import { WorkspaceIntroOverlay } from "@/components/onboarding/workspace-intro-overlay";
+import { scryerTitleHref } from "@/lib/scryer-normalize";
 import { DASHBOARD_STACK_PREFIX } from "@/lib/tab-routes";
 import "../global.css";
 import { useLibraryViewStore } from "@/store/library-view-store";
@@ -198,6 +199,20 @@ function NotificationRouter() {
         case "nzbget": {
           const nzbId = asNzbgetId(data.nzbId);
           if (nzbId) pushDetail(`${DASHBOARD_STACK_PREFIX}/nzb/${nzbId}`);
+          break;
+        }
+        case "scryer": {
+          // Scryer ids are UUIDs. A stand-in title from an unlinked grab has
+          // none, and the tap then does nothing.
+          const id = asInstanceId(data.titleId);
+          const source = asInstanceId(data.instanceId);
+          if (data.request) {
+            // The tab follows the selected instance, as for Cleanuparr.
+            if (source) useConfigStore.getState().setActiveInstance("scryer", source);
+            router.push("/(tabs)/scryer");
+          } else if (id) {
+            pushDetail(DASHBOARD_STACK_PREFIX + scryerTitleHref(id, source));
+          }
           break;
         }
         case "overseerr":

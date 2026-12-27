@@ -52,6 +52,16 @@ test("tracearr: event name only", () => {
   );
 });
 
+test("scryer: event type and title name, no paths", () => {
+  assert.deepEqual(
+    summarizeWebhookEvent("scryer", {
+      event_type: "import_complete",
+      title: { name: "Sky Courier", path: "/data/anime/Sky Courier" },
+    }),
+    { eventType: "import_complete", summary: "Sky Courier" },
+  );
+});
+
 test("bazarr, tautulli and unknown sources have no structured type", () => {
   assert.deepEqual(summarizeWebhookEvent("bazarr", { some: "text" }), { eventType: null, summary: null });
   assert.deepEqual(summarizeWebhookEvent("tautulli", { eventType: "x" }), { eventType: null, summary: null });

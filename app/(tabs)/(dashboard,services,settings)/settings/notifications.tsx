@@ -61,7 +61,7 @@ export default function NotificationsSettingsScreen() {
         {notifEnabled ? (
           <SettingsToggleRow
             label="Movie grabbed"
-            description="When Radarr sends a release to your download client"
+            description="When Radarr or Scryer sends a release to your download client"
             value={radarrGrabbed}
             onValueChange={(v) => setNotifSetting("radarrGrabbed", v)}
           />
@@ -76,7 +76,7 @@ export default function NotificationsSettingsScreen() {
         {notifEnabled ? (
           <SettingsToggleRow
             label="Episode grabbed"
-            description="When Sonarr sends a release to your download client"
+            description="When Sonarr or Scryer sends a release to your download client"
             value={sonarrGrabbed}
             onValueChange={(v) => setNotifSetting("sonarrGrabbed", v)}
           />
@@ -97,8 +97,8 @@ export default function NotificationsSettingsScreen() {
         ) : null}
         {notifEnabled ? (
           <SettingsToggleRow
-            label="New Seerr request"
-            description="Only for Seerr instances signed in as an admin or an account that can manage requests."
+            label="New request"
+            description="From Scryer's webhook, or Seerr signed in as an admin or request manager."
             value={overseerrNewRequest}
             onValueChange={(v) => setNotifSetting("overseerrNewRequest", v)}
           />

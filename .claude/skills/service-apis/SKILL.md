@@ -50,6 +50,8 @@ Notes:
   - **`wantedItems(wantedKind: MISSING)` is expensive to poll,** even with `limit: 0`: the server rebuilds the list from the whole library once a minute. The queue widget asks every 5 minutes.
   - **Search a wanted row by `wantedItemId`,** not by title, which can search a whole series.
   - **A plain `approveMediaRequest` ignores a rule's suggested shaping** (lease days etc.); the app disables Approve then.
+  - **Webhook plugin events:** `download` means the download failed; `upgrade` accompanies `import_complete`; `media_request_submitted` also fires for auto-approved requests.
+  - **The backend never gets the API key:** it pings the anonymous `/health` and receives webhooks.
   - **Automatic search needs `intent: AUTOMATIC`**, or a title that already has a file resolves to no targets.
   - **Image URLs are public and root-relative**, including any base path. Never append the key.
   - **API keys are refused on the WebSocket**, so there are no subscriptions.

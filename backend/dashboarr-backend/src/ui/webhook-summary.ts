@@ -67,6 +67,11 @@ export function summarizeWebhookEvent(source: string, payload: unknown): Webhook
       const subject = str(payload.subject);
       return { eventType: str(payload.notification_type), summary: subject && truncate(subject) };
     }
+    case "scryer": {
+      // `summary_message`, paths and the release name stay private.
+      const title = isRecord(payload.title) ? str(payload.title.name) : null;
+      return { eventType: str(payload.event_type), summary: title && truncate(title) };
+    }
     case "tracearr":
       // `data` carries usernames, devices and locations; the event name is enough.
       return { eventType: str(payload.event), summary: null };

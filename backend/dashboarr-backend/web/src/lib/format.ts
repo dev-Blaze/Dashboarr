@@ -66,6 +66,7 @@ const LABELS: Record<string, string> = {
   autobrr: "Autobrr",
   cleanuparr: "Cleanuparr",
   pihole: "Pi-hole",
+  scryer: "Scryer",
 };
 
 export function serviceLabel(kind: string): string {

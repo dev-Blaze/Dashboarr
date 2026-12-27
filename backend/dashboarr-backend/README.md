@@ -344,6 +344,7 @@ the repository root.
 | `POST` | `/webhooks/tautulli` | header | Tautulli webhook (logged only) |
 | `POST` | `/webhooks/tautulli/:secret` | path | Tautulli back-compat |
 | `POST` | `/webhooks/tracearr/:secret` | path secret | Tracearr "JSON Webhook". Tracearr can't send a custom header, so use the path-secret form. Optional `?instance=<uuid>` — **required** for the per-instance Tracearr toggles to apply |
+| `POST` | `/webhooks/scryer/:secret` | path secret | Scryer "Webhook" notification plugin, which can't send a custom header (`/webhooks/scryer` with the header also works). Optional `?instance=<uuid>` |
 
 Copy-paste-ready webhook URLs (and the `X-Dashboarr-Secret` value) are written
 at startup to `${DATA_DIR}/webhook-urls.txt` with mode 0600 — i.e. readable
@@ -364,6 +365,25 @@ In Radarr and Sonarr, add a **Webhook** connection and tick **On File Import**
 off by default: turn them on in the app under Settings, Notifications (or per
 instance). Without a webhook the history poller still picks grabs up, just up
 to 30 seconds later.
+
+For Scryer grab and download pushes (nothing is polled, so without this there
+are none):
+
+1. In Scryer, install the **Webhook** plugin from the plugin catalog.
+2. Add a notification channel of type Webhook. Set the URL to
+   `<backend>/webhooks/scryer/<secret>` (from `webhook-urls.txt`), method
+   `POST`, content type `application/json`.
+3. Subscribe the channel to **Grab**, **Import Complete** and **Media Request
+   Submitted** only, then send the channel's test.
+
+Scryer uses the Radarr switches for movies and the Sonarr switches for series
+and anime, and the Seerr "New request" switch for requests (also sent for ones
+a rule approves right away). The grab switches are off by default. The app never
+sends the Scryer API key to the backend, which only pings `/health` for
+"Service offline". Scryer does not retry these events, so one sent while the backend is down
+is lost. Scryer's default download categories (`movie`, `series`, `anime`) also
+raise "Download complete" from qBittorrent; mute them per instance if you don't
+want both.
 
 Rate limits: `/pair/*` is capped at 5 req/min, `/webhooks/*` at 60 req/min,
 `PUT /config/backup`, `DELETE /config/backups/:id`, `PUT /ui/api/backups/web` and
@@ -401,7 +421,7 @@ Where to find the instance UUID: in the Dashboarr app, open **Settings →
 &lt;service&gt; → &lt;instance&gt;**. The "Webhook Attribution" card shows the
 instance UUID with a tap-to-copy button. The card only appears when a backend
 is paired and the service has a webhook integration (Radarr, Sonarr, Seerr,
-Tautulli, Bazarr, Tracearr).
+Tautulli, Bazarr, Tracearr, Scryer).
 
 The single shared `X-Dashboarr-Secret` (or `:secret` path segment) keeps
 working unchanged — the query param is a pure additive opt-in.
@@ -443,6 +463,7 @@ trust-score + stream events off) and the per-instance toggles have no effect.
 | **Radarr** | ✅ (preferred) | ✅ 30s | Webhook for `Download` and `Grab` events; poll diffs history for imported and grabbed records. Grab pushes (title, quality, size, indexer) are off by default |
 | **Sonarr** | ✅ (preferred) | ✅ 30s | Same as Radarr; a season-pack grab is one push |
 | **Seerr** | ✅ (preferred) | ✅ 60s | Webhook for `MEDIA_PENDING`; poll diffs pending requests |
+| **Scryer** | ✅ | — | "Webhook" plugin → grabbed (`grab`), downloaded (`import_complete`) and "New request" (`media_request_submitted`) pushes under the Radarr/Sonarr/Seerr switches; a season pack is one push. Its `download` event means a failed download and is ignored |
 | **Bazarr** | ✅ (logged) | — | Payload is unstructured; no default category yet |
 | **Tautulli** | ✅ (logged) | — | User-scripted payloads; no default category yet |
 | **Tracearr** | ✅ | — | "JSON Webhook" agent → per-event categories: violation / new device / trust score / server down / server up (on by default) and stream started / stopped (off by default). Toggles are per-instance only — use `?instance=<uuid>`. Path-secret URL only (Tracearr can't send a custom header) |

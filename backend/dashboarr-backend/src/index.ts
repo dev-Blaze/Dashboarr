@@ -29,6 +29,7 @@ import { overseerrWebhook } from "./routes/webhooks/overseerr.js";
 import { bazarrWebhook } from "./routes/webhooks/bazarr.js";
 import { tautulliWebhook } from "./routes/webhooks/tautulli.js";
 import { tracearrWebhook } from "./routes/webhooks/tracearr.js";
+import { scryerWebhook } from "./routes/webhooks/scryer.js";
 
 const BANNER = `
 ===============================================================================
@@ -46,7 +47,7 @@ const BANNER = `
 // with the scope.register(...Webhook) calls below. Anything not listed here
 // has no route, so it's left out of webhook-urls.txt rather than printing a
 // URL that would just 404.
-const WEBHOOK_SERVICE_IDS = ["radarr", "sonarr", "overseerr", "bazarr", "tautulli", "tracearr"] as const;
+const WEBHOOK_SERVICE_IDS = ["radarr", "sonarr", "overseerr", "bazarr", "tautulli", "tracearr", "scryer"] as const;
 
 async function writeWebhookUrlsFile(publicUrl: string, dataDir: string): Promise<string> {
   const webhookSecret = getWebhookSecret();
@@ -56,6 +57,8 @@ async function writeWebhookUrlsFile(publicUrl: string, dataDir: string): Promise
     "# Copy into each service's Custom / Webhook notification connection.",
     "# Radarr/Sonarr: tick On File Import / On File Upgrade for download pushes,",
     "# and On Grab for grab pushes (off by default in the app's notification settings).",
+    "# Scryer: install its Webhook plugin and use the path URL; subscribe Grab,",
+    "# Import Complete and Media Request Submitted only.",
     "#",
     "# Preferred — use a custom header (keeps the secret out of reverse-proxy access logs):",
     `#   URL:    ${webhookBase}/<service>`,
@@ -188,6 +191,7 @@ async function main(): Promise<void> {
     await bazarrWebhook(scope);
     await tautulliWebhook(scope);
     await tracearrWebhook(scope);
+    await scryerWebhook(scope);
   });
 
   // Everything else (bearer-authed app traffic): a reasonable ceiling that

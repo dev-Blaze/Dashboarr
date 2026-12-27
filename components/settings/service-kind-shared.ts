@@ -12,6 +12,7 @@ export const WEBHOOK_KINDS = new Set<ServiceId>([
   "overseerr",
   "bazarr",
   "tracearr",
+  "scryer",
 ]);
 
 // Display name for the service kind (used in the main settings list, before

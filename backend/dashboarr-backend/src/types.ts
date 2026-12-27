@@ -39,6 +39,7 @@ export const SERVICE_IDS = [
   "maintainerr",
   "adguard",
   "beszel",
+  "scryer",
 ] as const;
 
 export type ServiceId = (typeof SERVICE_IDS)[number];
@@ -435,6 +436,7 @@ export const SERVICE_API_BASE: Record<ServiceId, string> = {
   // its web UI (never /admin — that's Pi-hole's mount).
   adguard: "/control",
   beszel: "/api",
+  scryer: "",
 };
 
 export const SERVICE_PING_PATH: Record<ServiceId, string> = {
@@ -513,6 +515,9 @@ export const SERVICE_PING_PATH: Record<ServiceId, string> = {
   // poller (the app already validates credentials on every poll, mirroring
   // Pi-hole/AdGuard), so this ping is the only backend-side signal.
   beszel: "/health",
+  // Anonymous and root-mounted. Stays 200 during a long migration, unlike
+  // /health/ready, so no false "offline" push.
+  scryer: "/health",
 };
 
 // Notification category labels sent to the device as `data.type`

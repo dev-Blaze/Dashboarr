@@ -61,7 +61,16 @@ export const CATEGORIES_FOR_KIND: Record<ServiceId, NotifCategory[]> = {
   emby:        ["serviceOffline"],
   navidrome:   ["serviceOffline"],
   unraid:      ["serviceOffline"],
-  scryer:      [], // The backend does not poll it yet.
+  // Pushed by Scryer's Webhook plugin. They share the Radarr (movies) and
+  // Sonarr (series, anime) switches, and New request with Seerr.
+  scryer: [
+    "radarrGrabbed",
+    "radarrDownloaded",
+    "sonarrGrabbed",
+    "sonarrDownloaded",
+    "overseerrNewRequest",
+    "serviceOffline",
+  ],
   truenas:     [], // Monitored directly by the app. The backend does not poll it.
   // No completion-watcher/backend poller in v1 — a future "transcode
   // completed" push could reuse the Statistics collection's sizeDiff delta,
@@ -98,7 +107,7 @@ export const CATEGORY_LABELS: Record<NotifCategory, string> = {
   radarrGrabbed: "Movie grabbed",
   sonarrGrabbed: "Episode grabbed",
   serviceOffline: "Service offline",
-  overseerrNewRequest: "New Seerr request",
+  overseerrNewRequest: "New request",
   tracearrViolation: "Rule violation",
   tracearrNewDevice: "New device",
   tracearrTrustScore: "Trust score change",

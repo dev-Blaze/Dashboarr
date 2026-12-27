@@ -294,3 +294,31 @@ test("rtorrent ping POSTs system.listMethods to the instance's mount (#504)", as
     globalThis.fetch = originalFetch;
   }
 });
+
+test("scryer is an accepted kind, pinged on the anonymous /health without a key", async () => {
+  const parsed = configPayloadSchema.safeParse({
+    instances: [{ id: "x", kind: "scryer", enabled: true, name: "Scryer", localUrl: "http://box:8080" }],
+    notifications: DEFAULT_NOTIFICATION_SETTINGS,
+  });
+  assert.equal(parsed.success && parsed.data.instances?.length, 1);
+
+  const originalFetch = globalThis.fetch;
+  const calls: { url: string; init: RequestInit }[] = [];
+  globalThis.fetch = (async (url: unknown, init: RequestInit) => {
+    calls.push({ url: String(url), init });
+    return new Response('{"status":"ok"}');
+  }) as typeof fetch;
+  try {
+    const config = {
+      id: "scryer",
+      localUrl: "http://box:8080/scryer",
+      remoteUrl: "",
+      useRemote: false,
+    } as StoredServiceConfig;
+    assert.equal(await pingService(config), true);
+    assert.equal(calls[0]?.url, "http://box:8080/scryer/health");
+    assert.equal([...new Headers(calls[0]?.init.headers).keys()].length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -59,6 +59,19 @@ describe("pushConfigSnapshot", () => {
     expect(sentNotifications(0)).toMatchObject({ radarrGrabbed: true, sonarrGrabbed: false, radarrDownloaded: true });
   });
 
+  it("never sends a Scryer key to the backend", async () => {
+    setNotifications({});
+    mockConfigRef.current.serviceInstances.scryer = [
+      { id: "sc1", enabled: true, name: "Scryer", localUrl: "http://scryer:8080", remoteUrl: "", useRemote: false },
+    ];
+    mockConfigRef.current.instanceSecrets.sc1 = { apiKey: "ska_secret", username: "", password: "" };
+    fetchSpy.mockResolvedValueOnce(respond(200));
+    await pushConfigSnapshot();
+    const body = fetchSpy.mock.calls[0]![1].body as string;
+    expect(body).toContain('"sc1"');
+    expect(body).not.toContain("ska_secret");
+  });
+
   it("retries a 400 once without the overrides an old backend can't parse", async () => {
     setNotifications({
       perInstance: { r1: { radarrGrabbed: true, radarrDownloaded: false }, s1: { sonarrGrabbed: false } },

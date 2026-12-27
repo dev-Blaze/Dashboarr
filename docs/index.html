@@ -532,7 +532,7 @@
         <details class="faq-item">
           <summary>I paired the backend but nothing arrives.</summary>
           <div class="answer">
-            <p>Check in this order. The master switch under Settings, Notifications must be on. The backend only notifies about events that complete <em>after</em> it starts, so a download that already finished is treated as seen, which is why testing with an old download looks broken. For Radarr, Sonarr and Seerr, send the webhook test event from the service itself: it should produce a confirmation push. Bazarr and Tautulli webhooks are ingested and logged today but do not raise a push yet.</p>
+            <p>Check in this order. The master switch under Settings, Notifications must be on. The backend only notifies about events that complete <em>after</em> it starts, so a download that already finished is treated as seen, which is why testing with an old download looks broken. For Radarr, Sonarr, Seerr and Scryer, send the webhook test event from the service itself: it should produce a confirmation push. Bazarr and Tautulli webhooks are ingested and logged today but do not raise a push yet.</p>
           </div>
         </details>
 
