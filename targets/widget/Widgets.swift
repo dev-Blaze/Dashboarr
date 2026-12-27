@@ -10,7 +10,7 @@ struct ReleasingSoonWidget: Widget {
       ReleasingSoonWidgetView(entry: entry)
     }
     .configurationDisplayName("Releasing Soon")
-    .description("Upcoming TV episodes and movie releases from Sonarr and Radarr.")
+    .description("Upcoming TV episodes and movie releases from Sonarr, Radarr and Scryer.")
     .supportedFamilies([
       .systemSmall,
       .systemMedium,

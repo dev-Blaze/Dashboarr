@@ -11,7 +11,9 @@ jest.mock("@/store/config-store", () => ({
   useConfigStore: { getState: () => ({ getActiveUrl: () => "http://demo" }) },
 }));
 
+import { getDateOffset } from "@/lib/utils";
 import { scryerArrQueueAdapter } from "@/lib/arr-queue-adapters/scryer";
+import { toScryerCalendar } from "@/lib/scryer-calendar";
 import {
   scryerIsMissing,
   toArrDiskSpace,
@@ -23,6 +25,7 @@ import {
   addScryerTitle,
   deleteScryerTitle,
   getScryerAddOptions,
+  getScryerCalendar,
   getScryerDeletePreview,
   grabScryerRelease,
   lookupScryerMetadata,
@@ -83,6 +86,12 @@ describe("Scryer demo data", () => {
     await expect(setScryerMonitored("collectionId", "s", true)).resolves.not.toThrow();
     await expect(setScryerMonitored("episodeId", "e", true)).resolves.not.toThrow();
     await expect(searchScryer({ episodeId: "e" })).resolves.toBe(1);
+  });
+
+  it("serves a calendar of episodes and movies from today on", async () => {
+    const items = toScryerCalendar(await getScryerCalendar("a", "b"), "demo");
+    expect(items.map((i) => i.kind)).toEqual(["episode", "episode", "movie"]);
+    expect(items.every((i) => i.date >= getDateOffset(0))).toBe(true);
   });
 
   it("serves a health warning and a failing indexer", async () => {

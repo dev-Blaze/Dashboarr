@@ -1673,7 +1673,7 @@ export const useConfigStore = create<ConfigStore>((set, get) => ({
       const { [instanceId]: _removed, ...instanceSecrets } = state.instanceSecrets;
       if (!state.demoMode) {
         setJSON(`${STORAGE_KEYS.services}.${id}`, list);
-        if (id === "sonarr" || id === "radarr") reconcileWidgetSources(serviceInstances);
+        reconcileWidgetSources(serviceInstances);
       }
 
       // v22: prune the deleted UUID from every dashboard's `attachedInstances`

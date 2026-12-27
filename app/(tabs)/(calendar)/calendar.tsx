@@ -1,6 +1,6 @@
 import { useState, useMemo } from "react";
 import { View, Text, Pressable, ScrollView } from "react-native";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { useQueries } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -22,6 +22,9 @@ import { ActionSheet, type ActionSheetAction } from "@/components/ui/action-shee
 import { ICON, POLLING_INTERVALS, SERVICE_DEFAULTS } from "@/lib/constants";
 import { getCalendar as getSonarrCalendar } from "@/services/sonarr-api";
 import { getCalendar as getRadarrCalendar } from "@/services/radarr-api";
+import { getScryerCalendar } from "@/services/scryer-api";
+import { ScryerCalendarRow } from "@/components/scryer/calendar-row";
+import { toScryerCalendar, type ScryerCalendarItem } from "@/lib/scryer-calendar";
 import {
   getCalendarGrid,
   getFetchRange,
@@ -34,7 +37,7 @@ import { useConfigStore } from "@/store/config-store";
 import { useEnabledInstances } from "@/hooks/use-instance-target";
 import { useArrDownloadingKeys } from "@/hooks/use-arr-downloading-keys";
 import { useRefreshOnDownloadComplete } from "@/hooks/use-refresh-on-download-complete";
-import { useAttachedInstances } from "@/hooks/use-active-dashboard";
+import { useAttachedEnabledInstances } from "@/hooks/use-workspace-instances";
 import { usePullToRefresh } from "@/components/common/pull-to-refresh";
 import { CalendarDayEvents, useCalendarSeasonRows } from "@/components/common/calendar-day-events";
 import { CalendarEventRow } from "@/components/common/calendar-event-row";
@@ -56,8 +59,6 @@ import type { ServiceInstance } from "@/store/config-store";
 import type { SonarrCalendarEntry, RadarrMovie } from "@/lib/types";
 
 const INCLUDE_UNMONITORED_KEY = "ui.calendar.includeUnmonitored";
-const SONARR_INSTANCE_FILTER_KEY = "ui.calendar.sonarrInstance";
-const RADARR_INSTANCE_FILTER_KEY = "ui.calendar.radarrInstance";
 
 // "all" = fan out across every enabled instance of that kind (original
 // behavior); any other string is a ServiceInstance UUID — scope to that one.
@@ -78,12 +79,44 @@ type CalendarItem =
       date: string;
       data: RadarrMovie;
       instanceId: string;
+    }
+  | {
+      type: "scryer";
+      date: string;
+      data: ScryerCalendarItem;
+      instanceId: string;
     };
+
+const kindOf = (item: CalendarItem) => (item.type === "scryer" ? item.data.kind : item.type);
 
 const MONTH_NAMES = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",
 ];
+
+/** One service on this calendar, with its saved instance pick. */
+function useCalendarSource(kind: "sonarr" | "radarr" | "scryer") {
+  const enabled = useEnabledInstances(kind);
+  // Workspace filter at per-instance granularity: only fan out to instances
+  // attached to the active dashboard. A "Movies-only" workspace that
+  // attached just Radarr-Home won't surface Sonarr at all, and won't pull
+  // calendar data from Radarr-Cabin either.
+  const attached = useAttachedEnabledInstances(kind);
+  // Persisted, default "all". Multi-instance users who pick a specific
+  // instance scope queries (and failure banners) to that one.
+  const storageKey = `ui.calendar.${kind}Instance`;
+  const [filter, setFilterState] = useState<InstanceFilter>(() => getString(storageKey) ?? ALL);
+  const setFilter = (value: InstanceFilter) => {
+    setFilterState(value);
+    setString(storageKey, value);
+  };
+  const instances = useMemo(() => {
+    // A saved pick can point at an instance that is gone; show all, not none.
+    const picked = attached.filter((i) => i.id === filter);
+    return picked.length ? picked : attached;
+  }, [attached, filter]);
+  return { kind, enabled, attached, instances, filter, setFilter };
+}
 
 export default function CalendarScreen() {
   const today = new Date();
@@ -106,58 +139,13 @@ export default function CalendarScreen() {
   const firstDow = useMemo(() => resolveWeekStartDow(weekStart), [weekStart]);
   const weekdays = useMemo(() => orderedWeekdays(firstDow), [firstDow]);
 
-  const attachedInstances = useAttachedInstances();
-  const sonarrAllRaw = useEnabledInstances("sonarr");
-  const radarrAllRaw = useEnabledInstances("radarr");
-  // Workspace filter at per-instance granularity: only fan out to instances
-  // attached to the active dashboard. A "Movies-only" workspace that
-  // attached just Radarr-Home won't surface Sonarr at all, and won't pull
-  // calendar data from Radarr-Cabin either.
-  const sonarrAll = useMemo(
-    () => sonarrAllRaw.filter((i) => attachedInstances.has(i.id)),
-    [sonarrAllRaw, attachedInstances],
-  );
-  const radarrAll = useMemo(
-    () => radarrAllRaw.filter((i) => attachedInstances.has(i.id)),
-    [radarrAllRaw, attachedInstances],
-  );
-
-  // Persisted per-kind instance filter. Default to "all" so existing single-
-  // instance users see no behavior change; multi-instance users who pick a
-  // specific instance scope queries (and failure banners) to that one.
-  const [sonarrFilter, setSonarrFilterState] = useState<InstanceFilter>(
-    () => getString(SONARR_INSTANCE_FILTER_KEY) ?? ALL,
-  );
-  const [radarrFilter, setRadarrFilterState] = useState<InstanceFilter>(
-    () => getString(RADARR_INSTANCE_FILTER_KEY) ?? ALL,
-  );
-
-  const setSonarrFilter = (value: InstanceFilter) => {
-    setSonarrFilterState(value);
-    setString(SONARR_INSTANCE_FILTER_KEY, value);
-  };
-  const setRadarrFilter = (value: InstanceFilter) => {
-    setRadarrFilterState(value);
-    setString(RADARR_INSTANCE_FILTER_KEY, value);
-  };
-
-  // Reconcile a stored UUID against the live list of enabled instances. If
-  // the user disables or deletes the previously-selected instance the filter
-  // silently falls back to "all" rather than producing an empty calendar.
-  const sonarrInstances = useMemo(
-    () =>
-      sonarrFilter === ALL
-        ? sonarrAll
-        : sonarrAll.filter((i) => i.id === sonarrFilter),
-    [sonarrAll, sonarrFilter],
-  );
-  const radarrInstances = useMemo(
-    () =>
-      radarrFilter === ALL
-        ? radarrAll
-        : radarrAll.filter((i) => i.id === radarrFilter),
-    [radarrAll, radarrFilter],
-  );
+  const sonarr = useCalendarSource("sonarr");
+  const radarr = useCalendarSource("radarr");
+  const scryer = useCalendarSource("scryer");
+  const sources = [sonarr, radarr, scryer];
+  const { instances: sonarrInstances } = sonarr;
+  const { instances: radarrInstances } = radarr;
+  const { instances: scryerInstances } = scryer;
 
   const { start, end } = getFetchRange(year, month, firstDow);
 
@@ -197,6 +185,19 @@ export default function CalendarScreen() {
     })),
   });
 
+  // One response holds episodes and movies, unmonitored ones included, so the
+  // toggle filters on the phone and is not part of the key. Disabled while the
+  // tab is hidden, so nothing is asked of Scryer then.
+  const focused = useIsFocused();
+  const scryerQueries = useQueries({
+    queries: scryerInstances.map((inst) => ({
+      queryKey: ["scryer", inst.id, "calendar", start, end] as const,
+      queryFn: () => getScryerCalendar(start, end, inst.id),
+      refetchInterval: POLLING_INTERVALS.calendar,
+      enabled: focused,
+    })),
+  });
+
   // Per-instance download queues, so an episode/movie currently grabbing reads
   // purple in the day list — same indicator as the poster grid and the detail
   // screens (issue #207). Rides the shared ["sonarr"/"radarr", id, "queue"]
@@ -222,25 +223,34 @@ export default function CalendarScreen() {
       instanceId: radarrInstances[i]?.id,
     })),
   );
-  const loadingEp = sonarrQueries.length > 0 && sonarrQueries.some((q) => q.isLoading);
-  const loadingMov = radarrQueries.length > 0 && radarrQueries.some((q) => q.isLoading);
+  const taggedScryer = scryerQueries.flatMap((q, i) => {
+    const instanceId = scryerInstances[i]?.id;
+    return instanceId
+      ? toScryerCalendar(q.data ?? [], instanceId, includeUnmonitored).map((data) => ({
+          data,
+          instanceId,
+        }))
+      : [];
+  });
+  const isLoading = [...sonarrQueries, ...radarrQueries, ...scryerQueries].some(
+    (q) => q.isLoading,
+  );
 
   // Partial-failure surfacing: collect every failing instance (not just the
   // first) so multi-instance setups know exactly which server is down. We
   // don't replace the page on these — Sonarr can fail while Radarr still
   // shows movies (and vice-versa). Banners appear above the calendar grid
   // so users know *why* an expected service is missing, without losing the
-  // working one.
-  const failingSonarr = sonarrQueries.flatMap((q, i) => {
-    const inst = sonarrInstances[i];
-    return q.error && inst ? [{ error: q.error, instance: inst }] : [];
+  // working one. Same order as `sources`.
+  const failing = [sonarrQueries, radarrQueries, scryerQueries].flatMap((queries, k) => {
+    const { kind, instances } = sources[k];
+    return instances.flatMap(({ id, name }, i) => {
+      const error = queries[i]?.error;
+      const suffix = instances.length > 1 ? ` (${name})` : "";
+      const title = `Failed to load ${SERVICE_DEFAULTS[kind].name} calendar${suffix}`;
+      return error ? [{ id, error, title }] : [];
+    });
   });
-  const failingRadarr = radarrQueries.flatMap((q, i) => {
-    const inst = radarrInstances[i];
-    return q.error && inst ? [{ error: q.error, instance: inst }] : [];
-  });
-  const multiSonarr = sonarrInstances.length > 1;
-  const multiRadarr = radarrInstances.length > 1;
 
   // Pull-to-refresh invalidates every per-instance calendar slot. Building
   // these key lists from the live instance arrays guarantees we don't miss
@@ -273,8 +283,10 @@ export default function CalendarScreen() {
       ...calendarKeys,
       ...sonarrInstances.map((inst) => ["sonarr", inst.id, "queue"]),
       ...radarrInstances.map((inst) => ["radarr", inst.id, "queue"]),
+      // Not in calendarKeys: an *arr download finishing says nothing about Scryer.
+      ...scryerInstances.map((inst) => ["scryer", inst.id, "calendar", start, end]),
     ],
-    [calendarKeys, sonarrInstances, radarrInstances],
+    [calendarKeys, sonarrInstances, radarrInstances, scryerInstances, start, end],
   );
   const { refreshing, onRefresh } = usePullToRefresh(refreshKeys);
 
@@ -285,25 +297,19 @@ export default function CalendarScreen() {
   const downloadingKeys = useRefreshOnDownloadComplete(queuedKeys, calendarKeys);
 
   // Build items map keyed by date
-  const { itemsByDate, allItems } = useMemo(() => {
+  const itemsByDate = useMemo(() => {
     const map = new Map<string, CalendarItem[]>();
-    const all: CalendarItem[] = [];
+    const add = (item: CalendarItem) => {
+      const list = map.get(item.date);
+      if (list) list.push(item);
+      else map.set(item.date, [item]);
+    };
 
     if (filter !== "movies") {
       for (const { data: ep, instanceId } of taggedEpisodes) {
         if (!instanceId) continue;
-        const key = airDateKey(ep);
-        if (!key) continue;
-        const item: CalendarItem = {
-          type: "episode",
-          date: key,
-          data: ep,
-          instanceId,
-        };
-        all.push(item);
-        const list = map.get(key) ?? [];
-        list.push(item);
-        map.set(key, list);
+        const date = airDateKey(ep);
+        if (date) add({ type: "episode", date, data: ep, instanceId });
       }
     }
 
@@ -311,23 +317,17 @@ export default function CalendarScreen() {
       for (const { data: movie, instanceId } of taggedMovies) {
         if (!instanceId) continue;
         const date = getMovieReleaseDate(movie);
-        if (date) {
-          const item: CalendarItem = {
-            type: "movie",
-            date,
-            data: movie,
-            instanceId,
-          };
-          all.push(item);
-          const list = map.get(date) ?? [];
-          list.push(item);
-          map.set(date, list);
-        }
+        if (date) add({ type: "movie", date, data: movie, instanceId });
       }
     }
 
-    return { itemsByDate: map, allItems: all };
-  }, [taggedEpisodes, taggedMovies, filter]);
+    for (const { data, instanceId } of taggedScryer) {
+      if (filter !== "all" && (filter === "movies") !== (data.kind === "movie")) continue;
+      add({ type: "scryer", date: data.date, data, instanceId });
+    }
+
+    return map;
+  }, [taggedEpisodes, taggedMovies, taggedScryer, filter]);
 
   const grid = useMemo(
     () => getCalendarGrid(year, month, firstDow),
@@ -341,24 +341,25 @@ export default function CalendarScreen() {
   // tab). The tab-bar redirect in _layout.tsx normally bounces them away, but
   // they can still land here via a deep-link or the rare race during edit.
   // Render a contextual empty state instead of an empty grid.
-  const hasAnyAttached = sonarrAllRaw.length > 0 || radarrAllRaw.length > 0;
-  const hasAnyOnDashboard = sonarrAll.length > 0 || radarrAll.length > 0;
-  if (!hasAnyOnDashboard) {
+  if (sources.every((s) => s.attached.length === 0)) {
+    const hasAnyEnabled = sources.some((s) => s.enabled.length > 0);
     return (
       <ScreenWrapper scrollable={false}>
         <View className="flex-1 items-center justify-center gap-2 px-6">
           <Text className="text-zinc-100 text-lg font-semibold">
-            {hasAnyAttached ? "Nothing attached here" : "No calendar source enabled"}
+            {hasAnyEnabled ? "Nothing attached here" : "No calendar source enabled"}
           </Text>
           <Text className="text-zinc-500 text-sm text-center">
-            {hasAnyAttached
-              ? "Open the dashboard switcher and attach Sonarr or Radarr to this workspace."
-              : "Enable Sonarr or Radarr in Settings → Integrations to populate the calendar."}
+            {hasAnyEnabled
+              ? "Open the dashboard switcher and attach Sonarr, Radarr or Scryer to this workspace."
+              : "Enable Sonarr, Radarr or Scryer in Settings → Integrations to populate the calendar."}
           </Text>
         </View>
       </ScreenWrapper>
     );
   }
+
+  const pickable = sources.filter((s) => s.attached.length > 1);
 
   function goMonth(delta: number) {
     lightHaptic();
@@ -440,58 +441,30 @@ export default function CalendarScreen() {
           new. Multi-instance users get an explicit way to exclude an
           unreachable server (e.g. a Tailscale-only secondary while off-VPN)
           so its inevitable failure doesn't surface as an error banner. */}
-      {(sonarrAll.length > 1 || radarrAll.length > 1) && (
+      {pickable.length > 0 && (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerClassName="gap-2"
           className="mb-3"
         >
-          {sonarrAll.length > 1 ? (
+          {pickable.map((s) => (
             <InstanceScopePicker
-              kind="sonarr"
-              instances={sonarrAll}
-              value={sonarrFilter}
-              onChange={setSonarrFilter}
+              key={s.kind}
+              kind={s.kind}
+              instances={s.attached}
+              value={s.filter}
+              onChange={s.setFilter}
             />
-          ) : null}
-          {radarrAll.length > 1 ? (
-            <InstanceScopePicker
-              kind="radarr"
-              instances={radarrAll}
-              value={radarrFilter}
-              onChange={setRadarrFilter}
-            />
-          ) : null}
+          ))}
         </ScrollView>
       )}
 
       {/* Per-service errors (partial failure — keep showing the working side).
           Instance name is suffixed only when multiple instances are configured
           for that kind, so single-instance users see a clean title. */}
-      {failingSonarr.map(({ error, instance }) => (
-        <ErrorBanner
-          key={`sonarr-${instance.id}`}
-          error={error}
-          title={
-            multiSonarr
-              ? `Failed to load Sonarr calendar (${instance.name})`
-              : "Failed to load Sonarr calendar"
-          }
-          className="mb-3"
-        />
-      ))}
-      {failingRadarr.map(({ error, instance }) => (
-        <ErrorBanner
-          key={`radarr-${instance.id}`}
-          error={error}
-          title={
-            multiRadarr
-              ? `Failed to load Radarr calendar (${instance.name})`
-              : "Failed to load Radarr calendar"
-          }
-          className="mb-3"
-        />
+      {failing.map(({ id, error, title }) => (
+        <ErrorBanner key={id} error={error} title={title} className="mb-3" />
       ))}
 
       {/* Calendar grid */}
@@ -512,10 +485,12 @@ export default function CalendarScreen() {
               const isSelected = cell.dateKey === selectedDate;
               const isToday = cell.dateKey === todayKey;
               const events = itemsByDate.get(cell.dateKey);
-              const hasEpisodes = events?.some((e) => e.type === "episode");
-              const hasMovies = events?.some((e) => e.type === "movie");
+              const hasEpisodes = events?.some((e) => kindOf(e) === "episode");
+              const hasMovies = events?.some((e) => kindOf(e) === "movie");
               const startsSeason = events?.some(
-                (e) => e.type === "episode" && isSeasonPremiere(e.data),
+                (e) =>
+                  (e.type === "episode" && isSeasonPremiere(e.data)) ||
+                  (e.type === "scryer" && e.data.premiere),
               );
 
               return (
@@ -580,7 +555,7 @@ export default function CalendarScreen() {
           {formatSelectedDate(selectedDate)}
         </Text>
 
-        {(loadingEp || loadingMov) ? (
+        {isLoading ? (
           <View className="gap-2">
             {Array.from({ length: 2 }).map((_, i) => (
               <Skeleton key={i} width="100%" height={64} borderRadius={16} />
@@ -615,7 +590,13 @@ function SelectedDayList({
   return (
     <CalendarDayEvents items={items} rows={rows} downloadingKeys={downloadingKeys} heldKeys={heldKeys}>
       {(item) =>
-        item.type === "episode" ? (
+        item.type === "scryer" ? (
+          <ScryerCalendarRow
+            key={`sc-${item.instanceId}-${item.data.id}`}
+            item={item.data}
+            instanceId={item.instanceId}
+          />
+        ) : item.type === "episode" ? (
           <EpisodeRow
             key={`ep-${item.instanceId}-${item.data.id}`}
             episode={item.data}

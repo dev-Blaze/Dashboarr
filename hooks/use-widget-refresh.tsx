@@ -28,7 +28,8 @@ const IOS_MIN_INTERVAL_MS = 60_000;
 
 function isCalendarQueryKey(key: readonly unknown[]): boolean {
   return (
-    (key[0] === "sonarr" || key[0] === "radarr") && key.includes("calendar")
+    (key[0] === "sonarr" || key[0] === "radarr" || key[0] === "scryer") &&
+    key.includes("calendar")
   );
 }
 

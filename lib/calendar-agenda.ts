@@ -17,6 +17,7 @@ import {
   RADARR_RELEASE_KINDS,
   type RadarrReleaseKind,
 } from "@/lib/radarr-release-date";
+import type { ScryerCalendarItem } from "@/lib/scryer-calendar";
 import type {
   RadarrImage,
   RadarrMovie,
@@ -77,6 +78,7 @@ export interface InstanceCalendar<T> {
 export interface BuildAgendaOptions {
   sonarr: InstanceCalendar<SonarrCalendarEntry>[];
   radarr: InstanceCalendar<RadarrMovie>[];
+  scryer: InstanceCalendar<ScryerCalendarItem>[];
   daysAhead: number;
   radarrReleaseType: RadarrReleaseType;
   maxItems: number;
@@ -106,7 +108,7 @@ export interface AgendaItem {
  * downloaded (green) from pending.
  */
 export function buildAgenda(opts: BuildAgendaOptions): AgendaItem[] {
-  const { sonarr, radarr, daysAhead, radarrReleaseType, maxItems } = opts;
+  const { sonarr, radarr, scryer, daysAhead, radarrReleaseType, maxItems } = opts;
   const todayIso = localDateKey();
   const horizonIso = getDateOffset(daysAhead);
 
@@ -146,6 +148,25 @@ export function buildAgenda(opts: BuildAgendaOptions): AgendaItem[] {
         barColor: BAR_KIND_COLOR[radarrBarKind(movie, false)],
         hasFile: movie.hasFile,
         route: `/movie/${movie.id}?instanceId=${instanceId}`,
+      });
+    }
+  }
+
+  for (const { instanceId, entries } of scryer) {
+    for (const entry of entries) {
+      if (entry.date < todayIso || entry.date > horizonIso) continue;
+      items.push({
+        id: `sc-${instanceId}-${entry.id}`,
+        kind: entry.kind,
+        title: entry.title,
+        subtitle: entry.subtitle,
+        dateKey: entry.date,
+        dateLabel: relativeDate(entry.date),
+        // Always the placeholder: Scryer's images live on the user's server.
+        posterUrl: null,
+        barColor: entry.barColor,
+        hasFile: entry.hasFile,
+        route: entry.route,
       });
     }
   }

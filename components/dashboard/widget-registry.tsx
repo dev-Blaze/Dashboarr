@@ -464,7 +464,7 @@ export const WIDGET_REGISTRY: Record<WidgetId, WidgetDefinition> = {
   "calendar": {
     id: "calendar",
     label: "Calendar",
-    description: "Upcoming releases from Sonarr and Radarr",
+    description: "Upcoming releases from Sonarr, Radarr and Scryer",
     icon: CalendarDays,
     service: null,
     component: CalendarCard,

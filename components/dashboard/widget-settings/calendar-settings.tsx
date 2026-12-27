@@ -21,8 +21,10 @@ export interface CalendarSettingsValue extends Record<string, unknown> {
   // either the "all" sentinel or an array of instance UUIDs.
   sonarrInstanceIds: InstanceBindingValue;
   radarrInstanceIds: InstanceBindingValue;
+  scryerInstanceIds: InstanceBindingValue;
   includeSonarr: boolean;
   includeRadarr: boolean;
+  includeScryer: boolean;
   daysAhead: number;
   radarrReleaseType: "cinemas" | "digital" | "physical" | "any";
   hideWhenEmpty: boolean;
@@ -31,8 +33,10 @@ export interface CalendarSettingsValue extends Record<string, unknown> {
 export const CALENDAR_DEFAULT_SETTINGS: CalendarSettingsValue = {
   sonarrInstanceIds: INSTANCE_BINDING_ALL,
   radarrInstanceIds: INSTANCE_BINDING_ALL,
+  scryerInstanceIds: INSTANCE_BINDING_ALL,
   includeSonarr: true,
   includeRadarr: true,
+  includeScryer: true,
   daysAhead: 7,
   // Default to "any" so movies show up regardless of which release Radarr
   // marks them with — matches how Radarr's calendar groups by default.
@@ -60,6 +64,7 @@ const RELEASE_TYPE_OPTIONS: {
 export function CalendarSettings({ slotId }: WidgetSettingsComponentProps) {
   const sonarrEnabled = useConfigStore((s) => s.services.sonarr.enabled);
   const radarrEnabled = useConfigStore((s) => s.services.radarr.enabled);
+  const scryerEnabled = useConfigStore((s) => s.services.scryer.enabled);
   const { settings, update } = useWidgetSettings<CalendarSettingsValue>(
     slotId,
     CALENDAR_DEFAULT_SETTINGS,
@@ -91,6 +96,14 @@ export function CalendarSettings({ slotId }: WidgetSettingsComponentProps) {
             onValueChange={(includeRadarr) => update({ includeRadarr })}
             disabled={!radarrEnabled}
           />
+          {scryerEnabled && (
+            <Toggle
+              label="Scryer (episodes and movies)"
+              description="Show upcoming monitored episodes and movies"
+              value={settings.includeScryer}
+              onValueChange={(includeScryer) => update({ includeScryer })}
+            />
+          )}
         </ToggleCard>
       </SettingsSection>
 
@@ -109,6 +122,15 @@ export function CalendarSettings({ slotId }: WidgetSettingsComponentProps) {
           label="Radarr instance"
           value={settings.radarrInstanceIds}
           onChange={(radarrInstanceIds) => update({ radarrInstanceIds })}
+        />
+      )}
+
+      {settings.includeScryer && scryerEnabled && (
+        <InstancePickerRow
+          serviceId="scryer"
+          label="Scryer instance"
+          value={settings.scryerInstanceIds}
+          onChange={(scryerInstanceIds) => update({ scryerInstanceIds })}
         />
       )}
 

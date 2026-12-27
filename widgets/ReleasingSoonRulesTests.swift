@@ -95,7 +95,8 @@ enum ReleasingSoonRulesTests {
       "fresh unavailable: message", listing("unavailable").message,
       "Releases unavailable. Add a Remote URL in Dashboarr")
     expectUnconfirmed("fresh error", listing("error"), short: "Couldn't refresh releases")
-    expectUnconfirmed("not configured", listing("not_configured"), short: "Add Sonarr or Radarr")
+    expectUnconfirmed(
+      "not configured", listing("not_configured"), short: "Add Sonarr, Radarr or Scryer")
     expectUnconfirmed("unknown state", listing("loading"), short: "Open Dashboarr to refresh")
     expectUnconfirmed(
       "expired empty", listing("empty", generatedDaysAgo: 8), short: "Open Dashboarr to refresh")

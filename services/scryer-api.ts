@@ -1,5 +1,6 @@
 import { INTERACTIVE_SEARCH_TIMEOUT } from "@/lib/constants";
 import { graphqlRequest, GraphqlError } from "@/lib/graphql";
+import { compareNumbers } from "@/lib/scryer-normalize";
 import { scryerImageUrl } from "@/lib/service-image-url";
 import { useConfigStore } from "@/store/config-store";
 
@@ -121,6 +122,25 @@ export interface ScryerHistoryEvent {
   failureReason: string | null;
   clientName: string | null;
   occurredAt: string;
+}
+
+/** One calendar entry: an episode, or a movie on the date its library's policy picks. */
+export interface ScryerCalendarRow {
+  id: string;
+  titleId: string;
+  titleName: string;
+  titleFacet: string;
+  seasonNumber: string | null;
+  episodeNumber: string | null;
+  episodeTitle: string | null;
+  // The episode still, or the movie poster.
+  imageUrl: string | null;
+  titleBackgroundUrl: string | null;
+  // A plain YYYY-MM-DD: Scryer stores no air time.
+  airDate: string | null;
+  airDateEstimated: boolean;
+  monitored: boolean;
+  mediaAvailability: { state: string };
 }
 
 export interface ScryerHealth {
@@ -304,6 +324,15 @@ const SEASON_QUERY = `query ScryerSeason($collectionId: ID!) {
       id episodeNumber title airDate monitored
       mediaAvailability { state primaryQualityLabel }
     }
+  }
+}`;
+
+// No `filter` argument: 0.23 lacks it and would refuse the whole document.
+const CALENDAR_QUERY = `query ScryerCalendar($startDate: Date!, $endDate: Date!) {
+  calendarEpisodes(startDate: $startDate, endDate: $endDate) {
+    id titleId titleName titleFacet seasonNumber episodeNumber episodeTitle
+    imageUrl titleBackgroundUrl airDate airDateEstimated monitored
+    mediaAvailability { state }
   }
 }`;
 
@@ -702,6 +731,22 @@ export function deleteScryerTitle(
     { titleId, deleteFilesOnDisk: !!previewFingerprint, previewFingerprint },
     instanceId,
     60000,
+  );
+}
+
+/**
+ * Episodes and movies between two dates (inclusive), unmonitored ones included.
+ * The server orders by day only, so a day is sorted here, once per load: by
+ * title, then season and episode.
+ */
+export async function getScryerCalendar(startDate: string, endDate: string, instanceId?: string) {
+  const variables = { startDate, endDate };
+  const rows = await readRoot<ScryerCalendarRow[]>(CALENDAR_QUERY, variables, instanceId);
+  return rows.sort((a, b) =>
+    a.titleId === b.titleId
+      ? compareNumbers(a.seasonNumber, b.seasonNumber) ||
+        compareNumbers(a.episodeNumber, b.episodeNumber)
+      : a.titleName.localeCompare(b.titleName) || a.titleId.localeCompare(b.titleId),
   );
 }
 

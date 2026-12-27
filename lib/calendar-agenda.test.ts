@@ -37,6 +37,7 @@ function movie(over: Partial<RadarrMovie>): RadarrMovie {
 }
 
 const BASE = {
+  scryer: [],
   daysAhead: 7,
   radarrReleaseType: "any" as const,
   maxItems: 8,

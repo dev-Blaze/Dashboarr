@@ -33,6 +33,10 @@ jest.mock("@/store/storage", () => ({
 jest.mock("@/services/sonarr-api", () => ({
   getCalendar: (...args: unknown[]) => mockSonarr(...args),
 }));
+const mockScryer = jest.fn();
+jest.mock("@/services/scryer-api", () => ({
+  getScryerCalendar: (...args: unknown[]) => mockScryer(...args),
+}));
 jest.mock("@/services/radarr-api", () => ({
   getCalendar: (...args: unknown[]) => mockRadarr(...args),
 }));
@@ -113,6 +117,30 @@ function add4kInstances() {
   mockRadarr.mockResolvedValue([]);
 }
 
+describe("Scryer source", () => {
+  it("feeds the widget on its own, without a poster or unmonitored entries", async () => {
+    mockStore.instances = { scryer: [{ id: "c1" }] };
+    mockStore.urls = { c1: "http://192.168.1.5:8080" };
+    const row = {
+      id: "ep-uuid", titleId: "title-uuid", titleName: "Frieren", titleFacet: "anime",
+      seasonNumber: "2", episodeNumber: "1", episodeTitle: "Shall We Go",
+      imageUrl: "/images/media/tok/w300", titleBackgroundUrl: null,
+      airDate: tomorrowNoon().slice(0, 10), airDateEstimated: false, monitored: true,
+      mediaAvailability: { state: "MISSING" },
+    };
+    mockScryer.mockResolvedValue([row, { ...row, id: "x", monitored: false }]);
+    const vm = await fetchAgenda();
+    expect(vm).toMatchObject({ state: "ok", partial: false });
+    expect(vm.items).toHaveLength(1);
+    expect(vm.items[0]).toMatchObject({
+      id: "sc-c1-ep-uuid",
+      subtitle: "S02E01 — Shall We Go",
+      posterUrl: null,
+      route: "/scryer-title/title-uuid?instanceId=c1&facet=ANIME",
+    });
+  });
+});
+
 describe("widget sources", () => {
   it("includes all enabled instances by default and can pin each service independently", async () => {
     add4kInstances();
@@ -170,9 +198,13 @@ describe("widget sources", () => {
     expect(mockStorage.has("widget.calendar.lastAgenda")).toBe(false);
 
     setWidgetSource("sonarr", ["deleted", "disabled"]);
-    reconcileWidgetSources({ sonarr: [{ id: "disabled" }], radarr: [] });
-    expect(getWidgetSources()).toEqual({ sonarr: ["disabled"], radarr: "all" });
-    reconcileWidgetSources({ sonarr: [], radarr: [] });
-    expect(getWidgetSources()).toEqual({ sonarr: [], radarr: "all" });
+    reconcileWidgetSources({ sonarr: [{ id: "disabled" }], radarr: [], scryer: [] });
+    expect(getWidgetSources()).toEqual({ sonarr: ["disabled"], radarr: "all", scryer: "all" });
+    reconcileWidgetSources({ sonarr: [], radarr: [], scryer: [] });
+    expect(getWidgetSources()).toEqual({ sonarr: [], radarr: "all", scryer: "all" });
+
+    setWidgetSource("scryer", ["deleted"]);
+    reconcileWidgetSources({ sonarr: [], radarr: [], scryer: [] });
+    expect(getWidgetSources().scryer).toEqual([]);
   });
 });

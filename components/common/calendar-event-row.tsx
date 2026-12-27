@@ -1,7 +1,7 @@
 import { View, Text, Pressable, ActivityIndicator } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
-import { Tv, Film, Check, Clock, Download, ChevronDown, ChevronUp, type LucideIcon } from "lucide-react-native";
+import { Tv, Film, Clapperboard, Check, Clock, Download, ChevronDown, ChevronUp, type LucideIcon } from "lucide-react-native";
 import { Icon } from "@/components/ui/icon";
 import { StatusFill } from "@/components/ui/status-fill";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
@@ -27,14 +27,17 @@ const ROW_HEIGHT = 64;
 const POSTER_W = 44;
 const POSTER_H = 56;
 
-const SERVICE_FALLBACK: Record<"sonarr" | "radarr", LucideIcon> = {
+const SERVICE_FALLBACK: Record<"sonarr" | "radarr" | "scryer", LucideIcon> = {
   sonarr: Tv,
   radarr: Film,
+  scryer: Clapperboard,
 };
 
 export interface CalendarEventRowProps {
   images: PosterImage[];
-  service: "sonarr" | "radarr";
+  service: "sonarr" | "radarr" | "scryer";
+  /** Whose server the images load from; the active instance when omitted. */
+  instanceId?: string;
   title: string;
   subtitle: string;
   /** Optional pill above the title, e.g. the "New Season" marker (#354). */
@@ -84,6 +87,7 @@ export interface CalendarEventRowProps {
 export function CalendarEventRow({
   images,
   service,
+  instanceId,
   title,
   subtitle,
   badge,
@@ -106,8 +110,8 @@ export function CalendarEventRow({
 
   const poster = images.find((i) => i.coverType === "poster");
   const fanart = images.find((i) => i.coverType === "fanart");
-  const { src: posterSrc, onError: onPosterError } = useServiceImage(poster, service);
-  const { src: backdropSrc, onError: onBackdropError } = useServiceImage(fanart, service);
+  const { src: posterSrc, onError: onPosterError } = useServiceImage(poster, service, instanceId);
+  const { src: backdropSrc, onError: onBackdropError } = useServiceImage(fanart, service, instanceId);
 
   const FallbackIcon = SERVICE_FALLBACK[service];
   const indicator = downloadIndicator(hasFile, downloading);

@@ -63,7 +63,8 @@ struct ReleasingSoonListing {
   ) -> (long: String, short: String) {
     switch state {
     case "not_configured":
-      return ("Add Sonarr or Radarr in Dashboarr to see releases", "Add Sonarr or Radarr")
+      return (
+        "Add Sonarr, Radarr or Scryer in Dashboarr to see releases", "Add Sonarr, Radarr or Scryer")
     case "unavailable":
       return ("Releases unavailable. Add a Remote URL in Dashboarr", "Releases unavailable")
     case "error":

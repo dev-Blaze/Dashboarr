@@ -71,6 +71,13 @@ function patchTitleRow(
   query.setState({ data: { ...data, items } });
 }
 
+// The title screen opens over the calendar.
+function refreshTitleLists(queryClient: QueryClient, instanceId: string | null) {
+  for (const list of ["calendar"]) {
+    queryClient.invalidateQueries({ queryKey: ["scryer", instanceId, list] });
+  }
+}
+
 export function useScryerFacets() {
   const { instanceId: id, enabled } = useScryerTarget();
   return useQuery({
@@ -189,6 +196,7 @@ export function useScryerMonitor(instanceId?: string) {
         ["scryer", id, "title", titleId],
         (old) => old && { ...old, monitored },
       );
+      refreshTitleLists(queryClient, id);
     },
     onError: (err) => toastError("Failed to update monitoring", err),
   });
@@ -210,6 +218,7 @@ export function useScryerChildMonitor(titleId: string, collectionId: string, ins
     onSuccess: async () => {
       const titleKey = ["scryer", id, "title", titleId];
       queryClient.invalidateQueries({ queryKey: ["scryer", id, "season", collectionId] });
+      refreshTitleLists(queryClient, id);
       // "all": the row below needs it even after the screen is left.
       await queryClient.invalidateQueries({ queryKey: titleKey, refetchType: "all" });
       const title = queryClient.getQueryData<ScryerTitleDetail | null>(titleKey);
@@ -256,6 +265,7 @@ export function useScryerAddTitle() {
       if (existed) toast(`${input.name} is already in your library`, "info");
       else toast(`${input.name} added to Scryer`);
       queryClient.invalidateQueries({ queryKey: ["scryer", id, "titles", input.facet] });
+      refreshTitleLists(queryClient, id);
       // Mark the cached results instead of spending another lookup. By id:
       // two different titles can share a name and year.
       queryClient.setQueriesData<ScryerMetadata[]>(
@@ -333,6 +343,7 @@ export function useScryerDelete(instanceId?: string) {
     // before the screen pops.
     onSuccess: (_, { titleId, facet }) => {
       toast("Title deleted");
+      refreshTitleLists(queryClient, id);
       patchTitleRow(queryClient, id, facet, titleId, null);
       queryClient.invalidateQueries({ queryKey: scryerArrQueueAdapter.queueQueryKey(id!) });
       // Cached lookups still call it "In library".

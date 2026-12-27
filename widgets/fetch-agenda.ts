@@ -4,12 +4,9 @@ import { getJSON, setJSON } from "@/store/storage";
 import { getDateOffset } from "@/lib/utils";
 import { getCalendar as getSonarrCalendar } from "@/services/sonarr-api";
 import { getCalendar as getRadarrCalendar } from "@/services/radarr-api";
-import {
-  buildAgenda,
-  type AgendaItem,
-  type InstanceCalendar,
-} from "@/lib/calendar-agenda";
-import type { RadarrMovie, SonarrCalendarEntry } from "@/lib/types";
+import { getScryerCalendar } from "@/services/scryer-api";
+import { toScryerCalendar } from "@/lib/scryer-calendar";
+import { buildAgenda, type AgendaItem, type InstanceCalendar } from "@/lib/calendar-agenda";
 import {
   DAYS_AHEAD,
   INCLUDE_UNMONITORED,
@@ -17,7 +14,7 @@ import {
   MAX_ITEMS,
   RADARR_RELEASE_TYPE,
 } from "@/widgets/widget-config";
-import { getWidgetSources } from "@/widgets/widget-sources";
+import { getWidgetSources, WIDGET_SOURCE_KINDS, type WidgetSource } from "@/widgets/widget-sources";
 
 export type WidgetState =
   | "ok"
@@ -47,19 +44,15 @@ function readLastAgenda(sourceKey: string | undefined): AgendaItem[] {
 
 function resolveSources() {
   const store = useConfigStore.getState();
-  const selected = store.demoMode ? { sonarr: "all", radarr: "all" } : getWidgetSources();
-  const sonarr = store.getEnabledInstances("sonarr").filter(
-    (instance) => selected.sonarr === "all" || selected.sonarr.includes(instance.id),
+  const selected = getWidgetSources();
+  const sources = WIDGET_SOURCE_KINDS.flatMap((kind) =>
+    store
+      .getEnabledInstances(kind)
+      .filter(({ id }) => store.demoMode || selected[kind] === "all" || selected[kind].includes(id))
+      .map(({ id }) => ({ kind, id })),
   );
-  const radarr = store.getEnabledInstances("radarr").filter(
-    (instance) => selected.radarr === "all" || selected.radarr.includes(instance.id),
-  );
-  const sourceKey = JSON.stringify([
-    store.demoMode === true,
-    sonarr.map((instance) => instance.id).sort(),
-    radarr.map((instance) => instance.id).sort(),
-  ]);
-  return { sonarr, radarr, sourceKey };
+  const ids = sources.map(({ kind, id }) => `${kind}:${id}`).sort();
+  return { sources, sourceKey: JSON.stringify([store.demoMode === true, ids]) };
 }
 
 /**
@@ -94,78 +87,62 @@ export async function fetchAgenda(): Promise<WidgetViewModel> {
       store.setNetworkAwayFromHome(false);
     }
 
-    const { sonarr: sonarrInsts, radarr: radarrInsts, sourceKey: key } = resolveSources();
+    const { sources, sourceKey: key } = resolveSources();
     sourceKey = key;
 
-    if (sonarrInsts.length === 0 && radarrInsts.length === 0) {
-      return { state: "not_configured", items: [] };
-    }
+    if (sources.length === 0) return { state: "not_configured", items: [] };
 
     // Only query instances that resolve to a non-empty URL in the current
     // network posture. When every instance resolves to "" (e.g. a LAN-only
     // setup while away, with no remote URL) the honest result is "unavailable"
     // — not an error and not a leak.
-    const reachableSonarr = sonarrInsts.filter((i) =>
-      store.getActiveUrl("sonarr", i.id),
-    );
-    const reachableRadarr = radarrInsts.filter((i) =>
-      store.getActiveUrl("radarr", i.id),
-    );
-    if (reachableSonarr.length === 0 && reachableRadarr.length === 0) {
-      return { state: "unavailable", items: [] };
-    }
+    const reachable = sources.filter(({ kind, id }) => store.getActiveUrl(kind, id));
+    if (reachable.length === 0) return { state: "unavailable", items: [] };
 
     const start = getDateOffset(-1);
     const end = getDateOffset(DAYS_AHEAD + 1);
     const opts = { unmonitored: INCLUDE_UNMONITORED };
 
-    const [sonarrSettled, radarrSettled] = await Promise.all([
-      Promise.allSettled(
-        reachableSonarr.map((i) => getSonarrCalendar(start, end, opts, i.id)),
-      ),
-      Promise.allSettled(
-        reachableRadarr.map((i) => getRadarrCalendar(start, end, opts, i.id)),
+    // What the instances of one kind answered; a failed one is left out.
+    const load = async <T>(
+      kind: WidgetSource,
+      request: (id: string) => Promise<T[]>,
+    ): Promise<InstanceCalendar<T>[]> => {
+      const settled = await Promise.allSettled(
+        reachable
+          .filter((s) => s.kind === kind)
+          .map(async ({ id }) => ({ instanceId: id, entries: await request(id) })),
+      );
+      return settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+    };
+    const [sonarr, radarr, scryer] = await Promise.all([
+      load("sonarr", (id) => getSonarrCalendar(start, end, opts, id)),
+      load("radarr", (id) => getRadarrCalendar(start, end, opts, id)),
+      load("scryer", async (id) =>
+        toScryerCalendar(await getScryerCalendar(start, end, id), id, INCLUDE_UNMONITORED),
       ),
     ]);
+    const answered = sonarr.length + radarr.length + scryer.length;
 
     // A selection or an enabled integration can change while the requests run.
     // Publish the new selection's agenda instead of reviving old rows.
     if (resolveSources().sourceKey !== sourceKey) return fetchAgenda();
 
-    const sonarr: InstanceCalendar<SonarrCalendarEntry>[] = [];
-    reachableSonarr.forEach((inst, idx) => {
-      const r = sonarrSettled[idx];
-      if (r.status === "fulfilled") {
-        sonarr.push({ instanceId: inst.id, entries: r.value });
-      }
-    });
-    const radarr: InstanceCalendar<RadarrMovie>[] = [];
-    reachableRadarr.forEach((inst, idx) => {
-      const r = radarrSettled[idx];
-      if (r.status === "fulfilled") {
-        radarr.push({ instanceId: inst.id, entries: r.value });
-      }
-    });
-
     // Every reachable instance failed → keep the last-known agenda rather than
     // blanking the widget on a transient blip.
-    if (sonarr.length === 0 && radarr.length === 0) {
-      return { state: "error", items: readLastAgenda(sourceKey) };
-    }
+    if (answered === 0) return { state: "error", items: readLastAgenda(sourceKey) };
 
     const items = buildAgenda({
       sonarr,
       radarr,
+      scryer,
       daysAhead: DAYS_AHEAD,
       radarrReleaseType: RADARR_RELEASE_TYPE,
       maxItems: MAX_ITEMS,
     });
 
-    const partial =
-      sonarr.length < sonarrInsts.length || radarr.length < radarrInsts.length;
-
     if (!store.demoMode) setJSON(LAST_AGENDA_KEY, { sourceKey, items });
-    return { state: items.length ? "ok" : "empty", items, partial };
+    return { state: items.length ? "ok" : "empty", items, partial: answered < sources.length };
   } catch {
     return { state: "error", items: readLastAgenda(sourceKey) };
   }

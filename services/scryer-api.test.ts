@@ -11,6 +11,7 @@ import {
   addScryerTitle,
   deleteScryerTitle,
   getScryerAddOptions,
+  getScryerCalendar,
   getScryerDeletePreview,
   grabScryerRelease,
   isStaleDeletePreview,
@@ -220,6 +221,42 @@ describe("scryer-api", () => {
     expect(sent().query).toContain("wantedItems(wantedKind: MISSING, limit: 0)");
   });
 
+  it("asks for a date range without the 0.24-only filter", async () => {
+    mockRequest.mockResolvedValue({ data: { calendarEpisodes: [] } });
+    await expect(getScryerCalendar("2026-12-01", "2026-12-31", "i1")).resolves.toEqual([]);
+    expect(sent().variables).toEqual({ startDate: "2026-12-01", endDate: "2026-12-31" });
+    expect(sent().query).not.toContain("filter");
+  });
+
+  it("orders a day by series, then season and episode number", async () => {
+    const row = (titleName: string, seasonNumber: string | null, episodeNumber: string | null) => ({
+      titleId: titleName,
+      titleName,
+      seasonNumber,
+      episodeNumber,
+    });
+    const calendarEpisodes = [
+      row("Harbor", "1", "10"),
+      row("Lantern", "1", "7"),
+      row("Lantern", "1", "SP1"),
+      row("Lantern", "1", "2"),
+      row("Lantern", "0", "9"),
+      row("Aurora", null, null),
+      row("Harbor", "1", "9"),
+    ];
+    mockRequest.mockResolvedValue({ data: { calendarEpisodes } });
+    const rows = await getScryerCalendar("a", "b");
+    expect(rows.map((r) => [r.titleName, r.seasonNumber, r.episodeNumber].join(" "))).toEqual([
+      "Aurora  ",
+      "Harbor 1 9",
+      "Harbor 1 10",
+      "Lantern 0 9",
+      "Lantern 1 2",
+      "Lantern 1 7",
+      "Lantern 1 SP1",
+    ]);
+  });
+
   it("reads the health job and the indexers in one request", async () => {
     mockRequest.mockResolvedValue({ data: { jobRuns: [], indexers: [] } });
     await getScryerHealth("i1");
@@ -271,6 +308,7 @@ describe("scryer-api", () => {
     mockRequest.mockResolvedValue({ data: { titleHistory: { items: [] } } });
     await Promise.all([
       getScryerTitle("t1"),
+      getScryerCalendar("a", "b").catch(() => {}),
       getScryerQueue(),
       getScryerWantedCount().catch(() => {}),
       getScryerEpisodes("c1").catch(() => {}),

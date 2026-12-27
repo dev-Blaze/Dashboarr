@@ -113,7 +113,7 @@ function Message({ text }: { text: string }) {
 
 const MESSAGES: Record<Exclude<WidgetState, "ok">, string> = {
   empty: `Nothing releasing in the next ${DAYS_AHEAD} days`,
-  not_configured: "Add Sonarr or Radarr in Dashboarr to see releases",
+  not_configured: "Add Sonarr, Radarr or Scryer in Dashboarr to see releases",
   unavailable: "Releases unavailable. Add a Remote URL in Dashboarr",
   error: "Couldn't refresh. Tap to open Dashboarr",
 };

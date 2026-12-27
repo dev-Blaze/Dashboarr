@@ -1,5 +1,5 @@
 import { View, Text } from "react-native";
-import { useRouter } from "expo-router";
+import { useIsFocused, useRouter } from "expo-router";
 import { CalendarDays } from "lucide-react-native";
 import { useQueries } from "@tanstack/react-query";
 import { Icon } from "@/components/ui/icon";
@@ -31,6 +31,9 @@ import {
 } from "@/lib/utils";
 import { getCalendar as getSonarrCalendar } from "@/services/sonarr-api";
 import { getCalendar as getRadarrCalendar } from "@/services/radarr-api";
+import { getScryerCalendar } from "@/services/scryer-api";
+import { ScryerCalendarRow } from "@/components/scryer/calendar-row";
+import { toScryerCalendar, type ScryerCalendarItem } from "@/lib/scryer-calendar";
 import { CalendarDayEvents, useCalendarSeasonRows } from "@/components/common/calendar-day-events";
 import { CalendarEventRow } from "@/components/common/calendar-event-row";
 import { sonarrEpisodeHref } from "@/lib/sonarr-routes";
@@ -53,7 +56,8 @@ type CalendarItem =
       entry: SonarrCalendarEntry;
       instanceId: string;
     }
-  | { kind: "movie"; date: string; movie: RadarrMovie; instanceId: string };
+  | { kind: "movie"; date: string; movie: RadarrMovie; instanceId: string }
+  | { kind: "scryer"; date: string; entry: ScryerCalendarItem; instanceId: string };
 
 function isToday(dateString: string): boolean {
   return dateString === localDateKey();
@@ -68,8 +72,11 @@ export function CalendarCard({ slotId }: WidgetComponentProps) {
   const sonarrEnabled = useConfigStore((s) => s.services.sonarr.enabled);
   const radarrEnabled = useConfigStore((s) => s.services.radarr.enabled);
 
+  const scryerEnabled = useConfigStore((s) => s.services.scryer.enabled);
+
   const showSonarr = settings.includeSonarr && sonarrEnabled;
   const showRadarr = settings.includeRadarr && radarrEnabled;
+  const showScryer = settings.includeScryer && scryerEnabled;
 
   const sonarrInstances = useWorkspaceScopedInstances(
     "sonarr",
@@ -78,6 +85,10 @@ export function CalendarCard({ slotId }: WidgetComponentProps) {
   const radarrInstances = useWorkspaceScopedInstances(
     "radarr",
     settings.radarrInstanceIds,
+  );
+  const scryerInstances = useWorkspaceScopedInstances(
+    "scryer",
+    settings.scryerInstanceIds,
   );
 
   // Fan out the calendar fetch across each resolved instance per kind. The
@@ -107,6 +118,19 @@ export function CalendarCard({ slotId }: WidgetComponentProps) {
       : [],
   });
 
+  // Scryer only: nothing is asked of it while the dashboard is hidden.
+  const focused = useIsFocused();
+  const scryerQueries = useQueries({
+    queries: showScryer
+      ? scryerInstances.map((inst) => ({
+          queryKey: ["scryer", inst.id, "calendar", start, end],
+          queryFn: () => getScryerCalendar(start, end, inst.id),
+          refetchInterval: POLLING_INTERVALS.calendar,
+          enabled: focused,
+        }))
+      : [],
+  });
+
   // Download queues per instance, so a release already grabbing reads purple —
   // same indicator as the poster grid, detail screens and Calendar tab (#207).
   // Shares the ["sonarr"/"radarr", id, "queue"] cache the rest of the app polls.
@@ -131,9 +155,11 @@ export function CalendarCard({ slotId }: WidgetComponentProps) {
   // flickering the card every refetch tick.
   const sonarrState = aggregateMultiInstanceState(sonarrQueries);
   const radarrState = aggregateMultiInstanceState(radarrQueries);
+  const scryerState = aggregateMultiInstanceState(scryerQueries);
   const isLoading =
     (showSonarr && !sonarrState.hasAnyData && sonarrState.isInitialLoading) ||
-    (showRadarr && !radarrState.hasAnyData && radarrState.isInitialLoading);
+    (showRadarr && !radarrState.hasAnyData && radarrState.isInitialLoading) ||
+    (showScryer && !scryerState.hasAnyData && scryerState.isInitialLoading);
 
   const todayIso = localDateKey();
   const horizon = new Date();
@@ -171,14 +197,25 @@ export function CalendarCard({ slotId }: WidgetComponentProps) {
     });
   }
 
+  if (showScryer) {
+    scryerQueries.forEach((q, i) => {
+      const instanceId = scryerInstances[i]?.id;
+      if (!instanceId) return;
+      for (const entry of toScryerCalendar(q.data ?? [], instanceId)) {
+        if (entry.date < todayIso || entry.date > horizonIso) continue;
+        items.push({ kind: "scryer", date: entry.date, entry, instanceId });
+      }
+    });
+  }
+
   const rows = useCalendarSeasonRows(items, (item) => item.kind === "episode" ? item.entry : undefined);
   const grouped = groupBy(rows, (row) => "premiere" in row ? row.premiere.date : row.item.date, {
     sortKeys: (a, b) => a.localeCompare(b),
     sortItems: (a, b) => titleOf(a).localeCompare(titleOf(b)),
   });
 
-  const noSources = !showSonarr && !showRadarr;
-  const noServicesEnabled = !sonarrEnabled && !radarrEnabled;
+  const noSources = !showSonarr && !showRadarr && !showScryer;
+  const noServicesEnabled = !sonarrEnabled && !radarrEnabled && !scryerEnabled;
 
   const headerCount = rows.length;
   const headerNoun = headerCount === 1 ? "event" : "events";
@@ -211,8 +248,8 @@ export function CalendarCard({ slotId }: WidgetComponentProps) {
           title="No calendar sources"
           message={
             noServicesEnabled
-              ? "Configure Sonarr or Radarr in app settings to populate the calendar."
-              : "Enable Sonarr or Radarr in the widget settings."
+              ? "Configure Sonarr, Radarr or Scryer in app settings to populate the calendar."
+              : "Enable Sonarr, Radarr or Scryer in the widget settings."
           }
         />
       ) : isLoading ? (
@@ -240,7 +277,13 @@ export function CalendarCard({ slotId }: WidgetComponentProps) {
                 heldKeys={heldKeys}
               >
                 {(item) =>
-                  item.kind === "episode" ? (
+                  item.kind === "scryer" ? (
+                    <ScryerCalendarRow
+                      key={`sc-${item.instanceId}-${item.entry.id}`}
+                      item={item.entry}
+                      instanceId={item.instanceId}
+                    />
+                  ) : item.kind === "episode" ? (
                     <EpisodeRow
                       key={`ep-${item.instanceId}-${item.entry.id}`}
                       entry={item.entry}
@@ -302,6 +345,7 @@ function CalendarSkeleton() {
 
 function titleOf(row: CalendarDisplayRow<CalendarItem>): string {
   if ("premiere" in row) return row.premiere.episodes[0].entry.series.title;
+  if (row.item.kind === "scryer") return row.item.entry.title;
   return row.item.kind === "episode" ? row.item.entry.series.title : row.item.movie.title;
 }
 

@@ -1,6 +1,7 @@
 import type { ServiceId } from "@/lib/constants";
 import { getDateOffset } from "@/lib/utils";
 import type {
+  ScryerCalendarRow,
   ScryerEpisode,
   ScryerHistoryEvent,
   ScryerMetadata,
@@ -4480,6 +4481,32 @@ function demoScryerEpisodes(collectionId: string): ScryerEpisode[] {
   });
 }
 
+// Built per call, so the dates stay relative to today.
+function demoScryerCalendar(): ScryerCalendarRow[] {
+  return [
+    { facet: "ANIME", day: 0, episode: "1" },
+    { facet: "SERIES", day: 2, episode: "5" },
+    { facet: "MOVIE", day: 4, episode: null },
+  ].map(({ facet, day, episode }) => {
+    const title = DEMO_SCRYER_TITLES[facet][0];
+    return {
+      id: episode ? `${title.id}-cal` : `movie:${title.id}`,
+      titleId: title.id,
+      titleName: title.name,
+      titleFacet: facet.toLowerCase(),
+      seasonNumber: episode && "2",
+      episodeNumber: episode,
+      episodeTitle: episode && `Chapter ${episode}`,
+      imageUrl: title.posterUrl,
+      titleBackgroundUrl: null,
+      airDate: daysFromNow(day),
+      airDateEstimated: false,
+      monitored: true,
+      mediaAvailability: { state: "MISSING" },
+    };
+  });
+}
+
 function demoScryerQueueRow(
   n: number,
   titleId: string,
@@ -5244,6 +5271,8 @@ export function getDemoResponse(
         }
         case "ScryerQueue":
           return { data: DEMO_SCRYER_QUEUE };
+        case "ScryerCalendar":
+          return { data: { calendarEpisodes: demoScryerCalendar() } };
         case "ScryerHealth": {
           const checks = [
             { source: "DiskSpace", status: "warning", message: "Less than 500 MB free on /data" },

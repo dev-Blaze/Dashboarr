@@ -1,7 +1,8 @@
 import { deleteKey, getJSON, getString, setJSON } from "@/store/storage";
 import type { InstanceBindingValue } from "@/components/dashboard/widget-settings/instance-picker-row";
 
-type WidgetSource = "sonarr" | "radarr";
+export const WIDGET_SOURCE_KINDS = ["sonarr", "radarr", "scryer"] as const;
+export type WidgetSource = (typeof WIDGET_SOURCE_KINDS)[number];
 export type WidgetSources = Record<WidgetSource, InstanceBindingValue>;
 
 const SOURCES_KEY = "widget.calendar.sources";
@@ -9,7 +10,11 @@ const listeners = new Set<() => void>();
 
 export function getWidgetSources(): WidgetSources {
   const stored = getJSON<Partial<WidgetSources>>(SOURCES_KEY);
-  return { sonarr: stored?.sonarr ?? "all", radarr: stored?.radarr ?? "all" };
+  return {
+    sonarr: stored?.sonarr ?? "all",
+    radarr: stored?.radarr ?? "all",
+    scryer: stored?.scryer ?? "all",
+  };
 }
 
 export function setWidgetSource(kind: WidgetSource, selection: InstanceBindingValue): WidgetSources {
@@ -34,15 +39,19 @@ export function reconcileWidgetSources(
 ): void {
   const previous = getWidgetSources();
   const next = { ...previous };
-  for (const kind of ["sonarr", "radarr"] as const) {
+  let changed = false;
+  for (const kind of WIDGET_SOURCE_KINDS) {
     const selection = previous[kind];
     if (selection === "all") continue;
     const knownIds = new Set(instances[kind].map(({ id }) => id));
     const remaining = selection.filter((id) => knownIds.has(id));
     // Keep an empty explicit selection until the user picks new sources.
-    if (remaining.length !== selection.length) next[kind] = remaining;
+    if (remaining.length !== selection.length) {
+      next[kind] = remaining;
+      changed = true;
+    }
   }
-  if (next.sonarr === previous.sonarr && next.radarr === previous.radarr) return;
+  if (!changed) return;
   setJSON(SOURCES_KEY, next);
   for (const listener of listeners) listener();
 }

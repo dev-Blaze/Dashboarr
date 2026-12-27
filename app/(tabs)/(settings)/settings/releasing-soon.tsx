@@ -11,6 +11,7 @@ import { getWidgetSources, setWidgetSource, subscribeToWidgetSources, type Widge
 export default function ReleasingSoonSettingsScreen() {
   const [sources, setSources] = useState(getWidgetSources);
   const demoMode = useConfigStore((state) => state.demoMode);
+  const hasScryer = useEnabledInstances("scryer").length > 0;
   useEffect(() => subscribeToWidgetSources(() => setSources(getWidgetSources())), []);
 
   return (
@@ -25,6 +26,7 @@ export default function ReleasingSoonSettingsScreen() {
         >
           <SourcePicker kind="sonarr" label="Sonarr" sources={sources} />
           <SourcePicker kind="radarr" label="Radarr" sources={sources} />
+          {hasScryer && <SourcePicker kind="scryer" label="Scryer" sources={sources} />}
         </SettingsGroup>
       )}
     </ScreenWrapper>

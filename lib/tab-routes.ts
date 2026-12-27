@@ -140,7 +140,7 @@ const DOWNLOAD_KINDS: ServiceId[] = [
   "sabnzbd",
   "nzbget",
 ];
-const CALENDAR_KINDS: ServiceId[] = ["sonarr", "radarr"];
+const CALENDAR_KINDS: ServiceId[] = ["sonarr", "radarr", "scryer"];
 
 // Decide which tabs are even pickable for a dashboard, given its attached
 // services. A pin to "downloads" only makes sense when at least one download

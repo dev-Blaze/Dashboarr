@@ -17,11 +17,13 @@ import { QueryClient, QueryObserver, useQuery } from "@tanstack/react-query";
 import {
   useScryerAddTitle,
   useScryerChildMonitor,
+  useScryerDelete,
   useScryerEpisodes,
   useScryerFacets,
   useScryerHistory,
   useScryerLibrary,
   useScryerLookup,
+  useScryerMonitor,
   useScryerQueue,
   useScryerReleases,
   useScryerTitle,
@@ -102,4 +104,20 @@ it("keeps lookup rows only for the same instance and facet", () => {
   expect(placeholderData("rows", from("i1", "MOVIE"))).toBe("rows");
   expect(placeholderData("rows", from("i2", "MOVIE"))).toBeUndefined();
   expect(placeholderData("rows", from("i1", "SERIES"))).toBeUndefined();
+});
+
+it("reloads the calendar after a title action", async () => {
+  const invalidate = jest.spyOn(mockClient, "invalidateQueries");
+  const vars = { facet: "MOVIE", titleId: "t1", monitored: false };
+  const lists = ["calendar"].map((list) => ({ queryKey: ["scryer", "i1", list] }));
+
+  for (const run of [
+    () => options(useScryerMonitor()).onSuccess(undefined, vars),
+    () => options(useScryerChildMonitor("t1", "s1")).onSuccess(),
+    () => options(useScryerDelete()).onSuccess(undefined, vars),
+  ]) {
+    invalidate.mockClear();
+    await run();
+    expect(invalidate.mock.calls.map(([f]) => f)).toEqual(expect.arrayContaining(lists));
+  }
 });
