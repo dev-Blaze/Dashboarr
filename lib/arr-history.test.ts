@@ -1,6 +1,8 @@
 import {
   normalizeRadarrHistory,
   normalizeSonarrHistory,
+  normalizeScryerHistory,
+  normalizeScryerGlobalHistory,
   historyEventMeta,
   HISTORY_TONE_COLOR,
 } from "@/lib/arr-history";
@@ -68,6 +70,52 @@ describe("normalizeRadarrHistory", () => {
         data: { downloadClientName: "qBittorrent" },
       }).downloadClient,
     ).toBe("qBittorrent");
+  });
+});
+
+describe("Scryer history", () => {
+  const record = {
+    id: "e1",
+    titleName: "The Paper Lighthouse",
+    eventType: "imported",
+    sourceTitle: "The.Paper.Lighthouse.2025.1080p",
+    quality: null,
+    sizeBytes: null,
+    failureReason: null,
+    clientName: null,
+    occurredAt: "2026-05-01T10:00:00Z",
+  };
+
+  it.each([
+    ["imported", "Imported"],
+    ["download_failed", "Failed"],
+    ["import_failed", "Import Failed"],
+    ["download_ignored", "Ignored"],
+    ["file_deleted", "File Deleted"],
+    ["file_renamed", "Renamed"],
+    ["grabbed", "Grabbed"],
+    ["import_rejected_by_rule", "Import Rejected By Rule"],
+  ])("labels %s", (eventType, label) => {
+    const entry = normalizeScryerHistory({ ...record, eventType });
+    expect(historyEventMeta(entry.eventType).label).toBe(label);
+  });
+
+  it.each([
+    ["/data/anime/Show/Season 01/Show - S01E01.mkv", "Show - S01E01.mkv"],
+    ["D:\\tv\\Show\\e1.mkv", "e1.mkv"],
+    ["[Group] Fate/Zero - 01 [1080p]", "[Group] Fate/Zero - 01 [1080p]"],
+  ])("shortens a path but not a release name: %s", (sourceTitle, title) => {
+    expect(normalizeScryerHistory({ ...record, sourceTitle }).title).toBe(title);
+  });
+
+  it("leads the server-wide list with the media name", () => {
+    expect(normalizeScryerHistory(record).title).toBe(record.sourceTitle);
+    expect(normalizeScryerGlobalHistory(record).title).toBe(
+      `${record.titleName}\n${record.sourceTitle}`,
+    );
+    expect(normalizeScryerGlobalHistory({ ...record, sourceTitle: null }).title).toBe(
+      record.titleName,
+    );
   });
 });
 

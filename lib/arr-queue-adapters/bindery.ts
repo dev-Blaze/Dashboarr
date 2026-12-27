@@ -80,8 +80,8 @@ export const binderyArrQueueAdapter: ArrQueueAdapter = {
   // `opts` carries nothing Bindery can act on: `blocklist` has nowhere to go,
   // and bulk-delete always tells the client to drop the job, which is what
   // every *arr does by default anyway.
-  removeFromQueue: async (instanceId, queueId) => {
-    await removeFromQueue([queueId], { unmonitorBooks: true }, instanceId);
+  removeFromQueue: async (instanceId, item) => {
+    await removeFromQueue([Number(item.id)], { unmonitorBooks: true }, instanceId);
   },
 
   // Bindery's removal routes take no blocklist flag; blocklisting needs a

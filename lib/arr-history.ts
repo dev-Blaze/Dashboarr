@@ -14,13 +14,15 @@ import type {
   RadarrHistoryRecord,
   SonarrHistoryRecord,
 } from "@/lib/types";
+import type { ScryerHistoryEvent } from "@/services/scryer-api";
 
 // A single grab/import/delete event, normalized so the shared history UI can
 // render Radarr and Sonarr records through one code path. Both services expose
 // the same `data`/`quality`/`languages` shape, so the two normalizers below are
 // thin wrappers around one internal function.
 export interface ArrHistoryEntry {
-  id: number;
+  // A string for Scryer.
+  id: number | string;
   eventType: string;
   // The release name (sourceTitle); falls back to the event label when absent.
   title: string;
@@ -125,4 +127,41 @@ export function normalizeSonarrHistory(
   record: SonarrHistoryRecord,
 ): ArrHistoryEntry {
   return normalize(record);
+}
+
+// Scryer event codes whose camelCase form is not already a key of EVENT_META.
+const SCRYER_EVENTS: Record<string, string> = {
+  imported: "downloadImported",
+  file_deleted: "movieFileDeleted",
+  file_renamed: "movieFileRenamed",
+};
+
+export function normalizeScryerHistory(record: ScryerHistoryEvent): ArrHistoryEntry {
+  const eventType =
+    SCRYER_EVENTS[record.eventType] ??
+    record.eventType.replace(/_(\w)/g, (_, c: string) => c.toUpperCase());
+  return {
+    id: record.id,
+    eventType,
+    title:
+      // A scan names its file by full path. A release name may contain "/" too.
+      record.sourceTitle?.replace(/^(\/|[a-z]:\\|\\\\).*[\\/]/i, "") ||
+      record.titleName ||
+      historyEventMeta(eventType).label,
+    date: record.occurredAt,
+    qualityName: record.quality ?? undefined,
+    sizeBytes: record.sizeBytes || undefined,
+    downloadClient: record.clientName ?? undefined,
+    languages: [],
+    reason: record.failureReason ?? undefined,
+  };
+}
+
+/** For the server-wide list: the media name leads, the release goes under it. */
+export function normalizeScryerGlobalHistory(record: ScryerHistoryEvent): ArrHistoryEntry {
+  const entry = normalizeScryerHistory(record);
+  const { titleName, sourceTitle } = record;
+  return titleName && sourceTitle && sourceTitle !== titleName
+    ? { ...entry, title: `${titleName}\n${entry.title}` }
+    : entry;
 }

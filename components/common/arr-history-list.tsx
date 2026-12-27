@@ -20,6 +20,8 @@ import { useAppTheme } from "@/hooks/use-app-theme";
 interface ArrHistoryListProps<T> {
   query: UseQueryResult<T[], Error>;
   normalize: (record: T) => ArrHistoryEntry;
+  // For a list that covers more than one item.
+  emptyMessage?: string;
 }
 
 function HistoryRow({ entry }: { entry: ArrHistoryEntry }) {
@@ -105,7 +107,11 @@ function HistoryRow({ entry }: { entry: ArrHistoryEntry }) {
 // Shared history list for both the movie and episode History screens. Radarr
 // and Sonarr records flow through the same `normalize` shape, so this component
 // stays service-agnostic. Records arrive pre-sorted date-descending from the API.
-export function ArrHistoryList<T>({ query, normalize }: ArrHistoryListProps<T>) {
+export function ArrHistoryList<T>({
+  query,
+  normalize,
+  emptyMessage = "Nothing has been grabbed or imported for this item yet. Pull to refresh.",
+}: ArrHistoryListProps<T>) {
   const { data, isLoading, isError, error, isFetching, refetch } = query;
 
   const entries = useMemo(
@@ -162,7 +168,7 @@ export function ArrHistoryList<T>({ query, normalize }: ArrHistoryListProps<T>) 
           <EmptyState
             icon={<Icon icon={History} size={28} color="#71717a" />}
             title="No history yet"
-            message="Nothing has been grabbed or imported for this item yet. Pull to refresh."
+            message={emptyMessage}
           />
         </View>
       }

@@ -58,8 +58,8 @@ export const radarrArrQueueAdapter: ArrQueueAdapter = {
   fetchWanted: (instanceId) => getWantedMissing(1, 1, instanceId),
   wantedCount: (data) => (data as RadarrWantedMissing).totalRecords ?? 0,
 
-  removeFromQueue: (instanceId, queueId, opts) =>
-    removeFromQueue(queueId, opts, instanceId),
+  removeFromQueue: (instanceId, item, opts) =>
+    removeFromQueue(Number(item.id), opts, instanceId),
 
   forceImport: (instanceId, downloadId) =>
     forceImportQueueItem(downloadId, instanceId),

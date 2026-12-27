@@ -1,6 +1,13 @@
 import type { ServiceId } from "@/lib/constants";
 import { getDateOffset } from "@/lib/utils";
-import type { ScryerTitle } from "@/services/scryer-api";
+import type {
+  ScryerEpisode,
+  ScryerHistoryEvent,
+  ScryerQueue,
+  ScryerQueueRow,
+  ScryerTitle,
+  ScryerTitleDetail,
+} from "@/services/scryer-api";
 
 // Local day, not toISOString()'s UTC day — date-only demo dates flow through
 // releaseDateKey verbatim and must land on the viewer's calendar day.
@@ -4407,6 +4414,143 @@ const DEMO_SCRYER_TITLES: Record<string, ScryerTitle[]> = {
   ]),
 };
 
+function demoScryerDetail(id: string): ScryerTitleDetail | null {
+  for (const [facet, titles] of Object.entries(DEMO_SCRYER_TITLES)) {
+    const t = titles.find((title) => title.id === id);
+    if (!t) continue;
+    const isMovie = facet === "MOVIE";
+    return {
+      ...t,
+      facet: facet as ScryerTitleDetail["facet"],
+      overview: "A made-up story for the demo library.",
+      backgroundUrl: null,
+      runtimeMinutes: isMovie ? 112 : 46,
+      network: isMovie ? null : "Demo Network",
+      certificationLabel: "PG-13",
+      currentQualityTier: t.sizeBytes ? "1080P" : null,
+      movieAvailability: isMovie ? { status: "available" } : null,
+      ratings: { externalRatings: [{ source: "imdb", normalized: 7.4, url: "" }] },
+      collections: isMovie
+        ? []
+        : [1, 2].map((n) => ({
+            id: `${id}-s${n}`,
+            collectionType: "SEASON",
+            collectionIndex: String(n),
+            label: null,
+            monitored: t.monitored,
+            episodesOnDisk: n === 1 ? 4 : 1,
+            episodesExpected: 4,
+          })),
+      mediaFiles:
+        isMovie && t.sizeBytes
+          ? [
+              {
+                id: `${id}-file`,
+                filePath: `/media/movies/${t.name} (${t.year}).mkv`,
+                sizeBytes: t.sizeBytes,
+                resolution: "1080p",
+                sourceType: "WEB-DL",
+                videoCodec: "H.264",
+                audioCodec: "EAC3",
+              },
+            ]
+          : [],
+    };
+  }
+  return null;
+}
+
+function demoScryerEpisodes(collectionId: string): ScryerEpisode[] {
+  const firstSeason = collectionId.endsWith("-s1");
+  return [1, 2, 3, 4].map((n) => {
+    const onDisk = firstSeason || n === 1;
+    return {
+      id: `${collectionId}-e${n}`,
+      episodeNumber: String(n),
+      title: `Chapter ${n}`,
+      airDate: `${firstSeason ? 2025 : 2026}-03-0${n}`,
+      monitored: true,
+      mediaAvailability: {
+        state: onDisk ? "AVAILABLE" : "MISSING",
+        primaryQualityLabel: onDisk ? "1080p" : null,
+      },
+    };
+  });
+}
+
+function demoScryerQueueRow(
+  n: number,
+  titleId: string,
+  titleName: string,
+  displayState: string,
+  progressPercent: number,
+  extra: Partial<ScryerQueueRow> = {},
+): ScryerQueueRow {
+  return {
+    id: `demo-queue-${n}`,
+    downloadClientItemId: `demo-item-${n}`,
+    clientId: "demo-client",
+    clientName: "qBittorrent",
+    clientType: "qbittorrent",
+    titleId,
+    titleName,
+    title: { name: titleName, posterUrl: null },
+    displayState,
+    progressPercent,
+    remainingSeconds: null,
+    supportsPause: true,
+    supportsResume: true,
+    attentionRequired: false,
+    attentionReason: null,
+    importErrorMessage: null,
+    trackedStatusMessages: [],
+    ...extra,
+  };
+}
+
+const DEMO_SCRYER_QUEUE: ScryerQueue = {
+  downloadQueuePage: {
+    ready: true,
+    stale: false,
+    totalCount: 2,
+    items: [
+      demoScryerQueueRow(1, "demo-movie-2", "Cold Harbor Run", "DOWNLOADING", 62, {
+        remainingSeconds: 540,
+      }),
+      demoScryerQueueRow(2, "demo-series-1", "Lantern County", "PAUSED", 18),
+    ],
+  },
+  downloadImport: {
+    totalCount: 1,
+    items: [
+      demoScryerQueueRow(3, "demo-anime-1", "Skyward Courier Mina", "IMPORT_BLOCKED", 100, {
+        attentionRequired: true,
+        trackedStatusMessages: ["The episode in this release could not be matched."],
+      }),
+    ],
+  },
+};
+
+const DEMO_SCRYER_HISTORY: (ScryerHistoryEvent & { titleId: string })[] = (
+  [
+    ["demo-movie-1", "The Paper Lighthouse", "imported", "The.Paper.Lighthouse.2025.1080p.WEB-DL"],
+    ["demo-movie-1", "The Paper Lighthouse", "grabbed", "The.Paper.Lighthouse.2025.1080p.WEB-DL"],
+    ["demo-series-1", "Lantern County", "download_failed", "Lantern.County.S02E02.720p"],
+    ["demo-anime-1", "Skyward Courier Mina", "grabbed", "Skyward.Courier.Mina.S01E11.1080p"],
+  ] as const
+).map(([titleId, titleName, eventType, sourceTitle], i) => ({
+  id: `demo-event-${i + 1}`,
+  titleId,
+  titleName,
+  eventType,
+  sourceTitle,
+  quality: null,
+  sizeBytes: eventType === "imported" ? 14 * 1024 ** 3 : null,
+  failureReason: eventType === "download_failed" ? "The download client reported an error." : null,
+  clientName: "qBittorrent",
+  occurredAt: new Date(Date.UTC(2026, 10, 20 - i)).toISOString(),
+}));
+
 export function getDemoResponse(
   serviceId: ServiceId,
   path: string,
@@ -4996,7 +5140,15 @@ export function getDemoResponse(
     case "scryer": {
       // GraphQL like unRAID, but matched on the exact operation name.
       const request = body
-        ? (JSON.parse(body) as { query: string; variables?: { facet?: string } })
+        ? (JSON.parse(body) as {
+            query: string;
+            variables?: {
+              facet?: string;
+              id?: string;
+              collectionId?: string;
+              filter?: { titleIds?: string[] };
+            };
+          })
         : { query: "" };
       switch (/^\s*(?:query|mutation)\s+(\w+)/.exec(request.query)?.[1]) {
         case "ScryerFacets":
@@ -5012,6 +5164,21 @@ export function getDemoResponse(
           };
         case "ScryerAutoSearch":
           return { data: { triggerAcquisitionSearch: { id: "demo-job", total: 1 } } };
+        case "ScryerTitle":
+          return { data: { title: demoScryerDetail(request.variables?.id ?? "") } };
+        case "ScryerSeason": {
+          const id = request.variables?.collectionId ?? "";
+          return { data: { collectionById: { id, episodes: demoScryerEpisodes(id) } } };
+        }
+        case "ScryerQueue":
+          return { data: DEMO_SCRYER_QUEUE };
+        case "ScryerWantedCount":
+          return { data: { wantedItems: { totalCount: 4 } } };
+        case "ScryerHistory": {
+          const ids = request.variables?.filter?.titleIds;
+          const items = DEMO_SCRYER_HISTORY.filter((e) => !ids || ids.includes(e.titleId));
+          return { data: { titleHistory: { items } } };
+        }
         // The other mutations' replies are not read.
         default:
           return { data: {} };

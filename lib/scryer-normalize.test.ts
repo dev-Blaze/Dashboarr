@@ -1,12 +1,105 @@
 import { BAR_KIND_COLOR } from "@/lib/arr-poster-status";
 import {
+  collectionLabel,
   compareScryer,
+  episodeState,
   scryerFooter,
   scryerIsMissing,
   scryerPosterStatus,
+  scryerRatings,
+  scryerStatusBadge,
+  seasonNumberOf,
+  sortNumerically,
   toScryerItem,
 } from "@/lib/scryer-normalize";
-import type { ScryerTitle } from "@/services/scryer-api";
+import type {
+  ScryerCollection,
+  ScryerEpisode,
+  ScryerTitle,
+  ScryerTitleDetail,
+} from "@/services/scryer-api";
+
+const season = (over: Partial<ScryerCollection> = {}): ScryerCollection => ({
+  id: "s",
+  collectionType: "SEASON",
+  collectionIndex: "2",
+  label: null,
+  monitored: true,
+  episodesOnDisk: 0,
+  episodesExpected: 0,
+  ...over,
+});
+
+const episode = (state: string, airDate: string | null): ScryerEpisode => ({
+  id: "e",
+  episodeNumber: "1",
+  title: null,
+  airDate,
+  monitored: true,
+  mediaAvailability: { state, primaryQualityLabel: null },
+});
+
+const detail = (over: Partial<ScryerTitleDetail>) =>
+  ({
+    episodesOnDisk: null,
+    episodesExpected: null,
+    sizeBytes: null,
+    movieAvailability: null,
+    ratings: { externalRatings: [] },
+    ...over,
+  }) as ScryerTitleDetail;
+
+describe("title detail", () => {
+  it("orders seasons by number, not as text", () => {
+    expect(sortNumerically(["SP1", "1", "10", null, "11", "2", "0"], (s) => s)).toEqual([
+      "0",
+      "1",
+      "2",
+      "10",
+      "11",
+      "SP1",
+      null,
+    ]);
+  });
+
+  it("names seasons and offers season search only for numbered ones", () => {
+    expect(collectionLabel(season())).toBe("Season 2");
+    expect(collectionLabel(season({ label: "2" }))).toBe("Season 2");
+    expect(collectionLabel(season({ label: "", collectionType: "SPECIALS" }))).toBe("Specials");
+    expect(collectionLabel(season({ label: "Final Arc", collectionType: "ARC" }))).toBe("Final Arc");
+    expect(seasonNumberOf(season())).toBe(2);
+    expect(seasonNumberOf(season({ collectionType: "SPECIALS", collectionIndex: "0" }))).toBeNull();
+  });
+
+  it("tells unaired episodes from missing ones", () => {
+    expect(episodeState(episode("MISSING", "2026-05-02"), "2026-05-01")).toBe("Unaired");
+    expect(episodeState(episode("MISSING", "2026-05-01"), "2026-05-01")).toBe("Missing");
+    expect(episodeState(episode("PENDING_SCAN", null), "2026-05-01")).toBe("Pending scan");
+  });
+
+  it("takes IMDb and TMDB on the 0-10 scale", () => {
+    const { ratings, links } = scryerRatings(
+      detail({ ratings: { externalRatings: [{ source: "tmdb", normalized: 7.6, url: "u" }] } }),
+    );
+    expect(ratings).toEqual({ imdb: undefined, tmdb: { value: 7.6 } });
+    expect(links).toEqual({ imdb: undefined, tmdb: "u" });
+  });
+
+  it("badges the state", () => {
+    expect(scryerStatusBadge(detail({ sizeBytes: 1 })).label).toBe("Downloaded");
+    expect(scryerStatusBadge(detail({})).label).toBe("Missing");
+    expect(
+      scryerStatusBadge(detail({ movieAvailability: { status: "waiting" } }))
+        .label,
+    ).toBe("Not available yet");
+    expect(scryerStatusBadge(detail({ episodesOnDisk: 3, episodesExpected: 5 })).label).toBe(
+      "2 missing",
+    );
+    expect(scryerStatusBadge(detail({ episodesOnDisk: 5, episodesExpected: 5 })).label).toBe(
+      "Complete",
+    );
+  });
+});
 
 const title = (over: Partial<ScryerTitle> = {}) =>
   toScryerItem({
@@ -49,6 +142,9 @@ describe("scryerIsMissing", () => {
 
   it("does not call a series with nothing expected complete", () => {
     expect(scryerPosterStatus(series(0, 0)).barColor).toBe(BAR_KIND_COLOR.primary);
+    expect(scryerStatusBadge(detail({ episodesOnDisk: 0, episodesExpected: 0 })).label).toBe(
+      "Nothing expected yet",
+    );
   });
 
   it("counts a series short of its expected episodes", () => {

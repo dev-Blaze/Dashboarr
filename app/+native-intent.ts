@@ -15,7 +15,7 @@ import { DASHBOARD_STACK_PREFIX } from "@/lib/tab-routes";
 // stack the user is standing in. lib/tab-route-resolution.test.ts guards both
 // halves against tree drift.
 const SHARED_STACK_LINK =
-  /^(?:album|artist|author|book|deluge|movie|nzb|sab|series|torrent|transmission)\//;
+  /^(?:album|artist|author|book|deluge|movie|nzb|sab|scryer-title|series|torrent|transmission)\//;
 
 // "dashboarr:///series/1", "dashboarr-dev://series/1", "/series/1" -> "series/1".
 // The scheme differs per build variant (app.config.ts), so strip any scheme.

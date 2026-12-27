@@ -1,4 +1,6 @@
-import { graphqlRequest } from "@/lib/graphql";
+import { graphqlRequest, GraphqlError } from "@/lib/graphql";
+import { scryerImageUrl } from "@/lib/service-image-url";
+import { useConfigStore } from "@/store/config-store";
 
 // Scryer is GraphQL-only (POST /graphql, Bearer key injected by the http
 // client). It is pre-1.0 and one unknown field fails a whole document, so
@@ -26,8 +28,105 @@ export interface ScryerTitles {
   items: ScryerTitle[];
 }
 
+export interface ScryerTitleDetail {
+  id: string;
+  facet: ScryerFacet;
+  name: string;
+  year: number | null;
+  overview: string | null;
+  monitored: boolean;
+  contentStatus: string | null;
+  posterUrl: string | null;
+  backgroundUrl: string | null;
+  runtimeMinutes: number | null;
+  network: string | null;
+  certificationLabel: string | null;
+  sizeBytes: number | null;
+  currentQualityTier: string | null;
+  episodesOnDisk: number | null;
+  episodesExpected: number | null;
+  movieAvailability: { status: string } | null;
+  ratings: { externalRatings: { source: string; normalized: number; url: string }[] };
+  collections: ScryerCollection[];
+  // Left out for a series: one row per episode file, and nothing shows them.
+  mediaFiles?: {
+    id: string;
+    filePath: string;
+    sizeBytes: number;
+    resolution: string | null;
+    sourceType: string | null;
+    videoCodec: string | null;
+    audioCodec: string | null;
+  }[];
+}
+
+export interface ScryerCollection {
+  id: string;
+  collectionType: "SEASON" | "MOVIE" | "ARC" | "SPECIALS";
+  collectionIndex: string;
+  label: string | null;
+  monitored: boolean;
+  episodesOnDisk: number | null;
+  episodesExpected: number | null;
+}
+
+export interface ScryerEpisode {
+  id: string;
+  episodeNumber: string | null;
+  title: string | null;
+  airDate: string | null;
+  monitored: boolean;
+  mediaAvailability: { state: string; primaryQualityLabel: string | null };
+}
+
+export interface ScryerQueueRow {
+  id: string;
+  downloadClientItemId: string;
+  clientId: string;
+  clientName: string;
+  clientType: string;
+  titleId: string | null;
+  // The release name, despite the field's name; `title` is the media.
+  titleName: string;
+  title: { name: string; posterUrl: string | null } | null;
+  displayState: string;
+  progressPercent: number;
+  remainingSeconds: number | null;
+  supportsPause: boolean;
+  supportsResume: boolean;
+  attentionRequired: boolean;
+  attentionReason: string | null;
+  importErrorMessage: string | null;
+  trackedStatusMessages: string[];
+}
+
+export interface ScryerQueue {
+  downloadQueuePage: {
+    ready: boolean;
+    stale: boolean;
+    totalCount: number;
+    items: ScryerQueueRow[];
+  };
+  downloadImport: { totalCount: number; items: ScryerQueueRow[] };
+}
+
+export interface ScryerHistoryEvent {
+  id: string;
+  titleName: string | null;
+  eventType: string;
+  sourceTitle: string | null;
+  quality: string | null;
+  sizeBytes: number | null;
+  failureReason: string | null;
+  clientName: string | null;
+  occurredAt: string;
+}
+
+export type ScryerDownloadRef = Pick<ScryerQueueRow, "clientId" | "clientType" | "downloadClientItemId">;
+
 // The server's maximum page. Its default is 300 and it truncates silently.
 export const SCRYER_LIBRARY_LIMIT = 10000;
+export const SCRYER_HISTORY_LIMIT = 200;
 
 const FACETS_QUERY = `query ScryerFacets {
   instanceFeatures { viewableFacets }
@@ -50,6 +149,80 @@ const MONITOR_MUTATION = `mutation ScryerMonitorTitle($input: SetTitleMonitoredI
 
 const AUTO_SEARCH_MUTATION = `mutation ScryerAutoSearch($input: TriggerAcquisitionSearchInput!) {
   triggerAcquisitionSearch(input: $input) { id total }
+}`;
+
+const TITLE_QUERY = `query ScryerTitle($id: ID!, $files: Boolean!) {
+  title(id: $id) {
+    id facet name year overview monitored contentStatus posterUrl backgroundUrl
+    runtimeMinutes network certificationLabel sizeBytes currentQualityTier
+    episodesOnDisk episodesExpected
+    movieAvailability { status }
+    ratings { externalRatings { source normalized url } }
+    collections { id collectionType collectionIndex label monitored episodesOnDisk episodesExpected }
+    mediaFiles @include(if: $files) {
+      id filePath sizeBytes resolution sourceType videoCodec audioCodec
+    }
+  }
+}`;
+
+const SEASON_QUERY = `query ScryerSeason($collectionId: ID!) {
+  collectionById(id: $collectionId) {
+    id
+    episodes {
+      id episodeNumber title airDate monitored
+      mediaAvailability { state primaryQualityLabel }
+    }
+  }
+}`;
+
+const MONITOR_SEASON_MUTATION = `mutation ScryerMonitorSeason($input: SetCollectionMonitoredInput!) {
+  setCollectionMonitored(input: $input) { id monitored }
+}`;
+
+const MONITOR_EPISODE_MUTATION = `mutation ScryerMonitorEpisode($input: SetEpisodeMonitoredInput!) {
+  setEpisodeMonitored(input: $input) { id monitored }
+}`;
+
+const QUEUE_ROW = `
+  id downloadClientItemId clientId clientName clientType titleId titleName
+  displayState progressPercent remainingSeconds supportsPause supportsResume
+  attentionRequired attentionReason importErrorMessage trackedStatusMessages
+  title { name posterUrl }
+`;
+
+// Two roots: downloadQueuePage holds only active downloads, anything importing
+// or blocked moves to downloadImport.
+const QUEUE_QUERY = `query ScryerQueue($imports: Boolean!) {
+  downloadQueuePage(limit: 200, scryerSubmittedOnly: false) {
+    ready stale totalCount items { ${QUEUE_ROW} }
+  }
+  downloadImport(limit: 100) @include(if: $imports) { totalCount items { ${QUEUE_ROW} } }
+}`;
+
+const WANTED_COUNT_QUERY = `query ScryerWantedCount {
+  wantedItems(wantedKind: MISSING, limit: 0) { totalCount }
+}`;
+
+const PAUSE_MUTATION = `mutation ScryerPause($input: PauseDownloadInput!) {
+  pauseDownload(input: $input) { downloadClientItemId }
+}`;
+
+const RESUME_MUTATION = `mutation ScryerResume($input: ResumeDownloadInput!) {
+  resumeDownload(input: $input) { downloadClientItemId }
+}`;
+
+const REMOVE_MUTATION = `mutation ScryerRemove($input: DeleteDownloadInput!) {
+  deleteDownload(input: $input) { downloadClientItemId }
+}`;
+
+// groupByEvent: a season pack otherwise repeats one event id per episode.
+const HISTORY_QUERY = `query ScryerHistory($filter: TitleHistoryFilterInput!) {
+  titleHistory(filter: $filter) {
+    items {
+      id titleName eventType sourceTitle quality sizeBytes failureReason
+      clientName occurredAt
+    }
+  }
 }`;
 
 const read = <T>(
@@ -86,6 +259,8 @@ export function getScryerTitles(facet: ScryerFacet, instanceId?: string, signal?
 
 const MONITOR_MUTATIONS = {
   titleId: MONITOR_MUTATION,
+  collectionId: MONITOR_SEASON_MUTATION,
+  episodeId: MONITOR_EPISODE_MUTATION,
 };
 
 export function setScryerMonitored(
@@ -97,7 +272,9 @@ export function setScryerMonitored(
   return write(MONITOR_MUTATIONS[kind], { [kind]: id, monitored }, instanceId);
 }
 
-export type ScryerSearchTarget = { titleId: string };
+export type ScryerSearchTarget =
+  | { titleId: string; seasonNumber?: number }
+  | { episodeId: string };
 
 /** Returns how many targets the server queued; 0 means nothing to search for. */
 export async function searchScryer(
@@ -107,10 +284,98 @@ export async function searchScryer(
   const { total } = await write<{ total: number }>(
     AUTO_SEARCH_MUTATION,
     // AUTOMATIC covers missing content and permitted upgrades; without it a
-    // title that already has a file silently resolves to no targets.
-    { ...target, intent: "AUTOMATIC" },
+    // title that already has a file silently resolves to no targets. It cannot
+    // name one episode, which is searched by its scope key.
+    "episodeId" in target
+      ? { wantedItemId: `episode:${target.episodeId}` }
+      : { ...target, intent: "AUTOMATIC" },
     instanceId,
     30000,
   );
   return total;
+}
+
+/** Null when the title was deleted or is hidden from this key. */
+export function getScryerTitle(id: string, instanceId?: string, files = true) {
+  return readRoot<ScryerTitleDetail | null>(TITLE_QUERY, { id, files }, instanceId);
+}
+
+export async function getScryerEpisodes(
+  collectionId: string,
+  instanceId?: string,
+): Promise<ScryerEpisode[]> {
+  type Season = { episodes: ScryerEpisode[] } | null;
+  return (await readRoot<Season>(SEASON_QUERY, { collectionId }, instanceId))?.episodes ?? [];
+}
+
+// Instances whose key lacks the import permission, so a poll is one request.
+// shortcut: a permission granted later shows after an app restart.
+const withoutImports = new Set<string | undefined>();
+
+export async function getScryerQueue(instanceId?: string): Promise<ScryerQueue> {
+  const imports = !withoutImports.has(instanceId);
+  try {
+    const data = await read<ScryerQueue>(QUEUE_QUERY, { imports }, instanceId);
+    return imports ? data : { ...data, downloadImport: { totalCount: 0, items: [] } };
+  } catch (err) {
+    // downloadImport needs a permission of its own, and a refusal nulls the
+    // whole response. Show the active downloads instead of nothing.
+    if (!imports || !(err instanceof GraphqlError) || err.status !== 403) throw err;
+    withoutImports.add(instanceId);
+    return getScryerQueue(instanceId);
+  }
+}
+
+/** For callers that cannot use useServiceImage. The route is public: no key. */
+export function getScryerImageUrl(
+  path: string | null | undefined,
+  instanceId?: string,
+): string | null {
+  if (!path) return null;
+  const baseUrl = useConfigStore.getState().getActiveUrl("scryer", instanceId);
+  return baseUrl ? scryerImageUrl(baseUrl, path) : null;
+}
+
+/** Missing movies and episodes. Its own request: the queue needs no such right. */
+export async function getScryerWantedCount(instanceId?: string): Promise<number> {
+  const wanted = await readRoot<{ totalCount: number }>(WANTED_COUNT_QUERY, undefined, instanceId);
+  return wanted.totalCount;
+}
+
+export function setScryerDownloadPaused(
+  { clientId, downloadClientItemId }: ScryerDownloadRef,
+  paused: boolean,
+  instanceId?: string,
+) {
+  return write(
+    paused ? PAUSE_MUTATION : RESUME_MUTATION,
+    { clientId, downloadClientItemId },
+    instanceId,
+  );
+}
+
+/**
+ * Queues the removal; the server finishes it later. removeData is left out so
+ * downloaded files stay on disk (and 0.23 rejects the field).
+ */
+export async function removeScryerDownload(
+  { clientId, clientType, downloadClientItemId }: ScryerDownloadRef,
+  instanceId?: string,
+): Promise<void> {
+  await write(
+    REMOVE_MUTATION,
+    { clientId, clientType, downloadClientItemId, isHistory: false },
+    instanceId,
+  );
+}
+
+/** The latest events, for one title or (without an id) the whole server. */
+export async function getScryerHistory(
+  titleId?: string,
+  instanceId?: string,
+): Promise<ScryerHistoryEvent[]> {
+  type History = { items: ScryerHistoryEvent[] };
+  const titleIds = titleId ? [titleId] : undefined;
+  const filter = { limit: SCRYER_HISTORY_LIMIT, groupByEvent: true, titleIds };
+  return (await readRoot<History>(HISTORY_QUERY, { filter }, instanceId)).items;
 }

@@ -40,6 +40,8 @@ Notes:
 - **Scryer quirks**, verified against `scryer-v0.24.0`:
   - **Refusals and rate limits are HTTP 200.** Branch on `extensions.code` (`UNAUTHORIZED` means forbidden). `lib/graphql.ts` maps it to a status so React Query stops retrying.
   - **`movieAvailability` is resolved per title.** Never select it in a list.
+  - **The queue is two roots.** `downloadQueuePage` holds only active downloads; importing and blocked items are in `downloadImport`, which needs the resolve-imports permission.
+  - **`deleteDownload` only queues the removal** and always answers `removed: false`.
   - **Automatic search needs `intent: AUTOMATIC`**, or a title that already has a file resolves to no targets.
   - **Image URLs are public and root-relative**, including any base path. Never append the key.
   - **API keys are refused on the WebSocket**, so there are no subscriptions.

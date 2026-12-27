@@ -8,7 +8,8 @@ import type { ArrQueueRemoveOptions } from "@/lib/types";
 // queue records (movies / episodes / albums) into this shape.
 export interface ArrQueueItem {
   // Queue record id — unique within its instance, used for the React key.
-  id: number;
+  // A string for Scryer.
+  id: number | string;
   posterUrl: string | null;
   title: string;
   subtitle?: string;
@@ -45,6 +46,17 @@ export interface ArrQueueItem {
   // act on — the one stuck state `forceImport` can resolve. Left unset by
   // adapters without a forceImport (Lidarr).
   canForceImport?: boolean;
+
+  // What a download-client action needs, for services whose queue rows are
+  // addressed by client rather than by a queue id (Scryer).
+  client?: {
+    clientId: string;
+    clientType: string;
+    downloadClientItemId: string;
+    canPause: boolean;
+    canResume: boolean;
+    removing: boolean;
+  };
 }
 
 // Shared adapter: every *arr service that exposes a download queue implements
@@ -88,9 +100,17 @@ export interface ArrQueueAdapter {
   // so it is never picked up again (#285).
   removeFromQueue: (
     instanceId: string,
-    queueId: number,
+    item: ArrQueueItem,
     opts: ArrQueueRemoveOptions,
   ) => Promise<void>;
+
+  // The server only queues the removal: the row stays until it finishes (and
+  // may come back as failed), so it is not hidden and nothing claims success.
+  asyncRemoval?: boolean;
+
+  // Replaces the confirm copy where "removes it from the download client and
+  // its files" would be wrong.
+  removeDescription?: string;
 
   // Imports a blocked download anyway, replacing the existing file — desktop
   // Manual Import from the phone (#325). Optional: Lidarr's manualimport

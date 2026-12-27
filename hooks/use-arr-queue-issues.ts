@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsFocused } from "expo-router";
 import { useInstanceTarget } from "@/hooks/use-instance-target";
 import { toast, toastError } from "@/components/ui/toast";
 import { POLLING_INTERVALS } from "@/lib/constants";
@@ -24,12 +25,14 @@ export function useArrQueueIssues(adapter: ArrQueueAdapter, instanceId?: string)
     adapter.serviceId,
     instanceId,
   );
+  const focused = useIsFocused();
 
   const { data } = useQuery({
     queryKey: adapter.queueQueryKey(id!),
     queryFn: () => adapter.fetchQueue(id!),
     refetchInterval: POLLING_INTERVALS.queue,
-    enabled: enabled && !!id,
+    // Scryer only: nothing is asked of it while the screen is hidden.
+    enabled: enabled && !!id && (adapter.serviceId !== "scryer" || focused),
   });
 
   const issues = useMemo<ArrQueueItem[]>(() => {
@@ -67,14 +70,14 @@ export function useRemoveFromArrQueue(
 
   return useMutation({
     mutationFn: ({
-      queueId,
+      item,
       mode,
     }: {
-      queueId: number;
+      item: ArrQueueItem;
       mode: ArrQueueRemoveMode;
-    }) => adapter.removeFromQueue(id!, queueId, REMOVE_OPTIONS[mode]),
+    }) => adapter.removeFromQueue(id!, item, REMOVE_OPTIONS[mode]),
     onSuccess: (_data, { mode }) => {
-      toast(REMOVE_TOAST[mode]);
+      toast(adapter.asyncRemoval ? "Removal requested" : REMOVE_TOAST[mode]);
       if (!id) return;
       queryClient.invalidateQueries({ queryKey: adapter.queueQueryKey(id) });
       // Prefix match — also refreshes the full ["<service>", id, "wanted", "all"]

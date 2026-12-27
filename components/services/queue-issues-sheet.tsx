@@ -101,9 +101,11 @@ export function QueueIssuesSheet({
 
                   {/* The release name is what the removal actions act on, so it
                       stays visible even though the media title leads the row. */}
-                  <Text className="text-zinc-600 text-xs mt-1" numberOfLines={2}>
-                    {item.releaseTitle}
-                  </Text>
+                  {item.releaseTitle !== item.title ? (
+                    <Text className="text-zinc-600 text-xs mt-1" numberOfLines={2}>
+                      {item.releaseTitle}
+                    </Text>
+                  ) : null}
                 </View>
 
                 <View className="justify-center">

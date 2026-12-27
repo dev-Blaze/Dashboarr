@@ -10,6 +10,15 @@ name: Scryer
 - tapOn: "Series"
 - assertVisible: ".*Lantern County.*"
 # Sheet only: demo mode has nothing to persist.
-- tapOn: ".*Lantern County.*"
+- longPressOn: ".*Lantern County.*"
 - assertVisible: "Automatic Search"
 - assertVisible: "Unmonitor"
+- tapOn:
+    point: "50%,10%"
+# Detail: episodes load when a season is expanded.
+- tapOn: ".*Lantern County.*"
+- scrollUntilVisible:
+    element: "Season 1"
+- tapOn: "Season 1"
+- scrollUntilVisible:
+    element: ".*Chapter 1.*"

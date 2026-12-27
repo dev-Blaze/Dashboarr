@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { RefreshControl, Text } from "react-native";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
+import { useRouter } from "expo-router";
 import { Clapperboard, Eye, EyeOff, Search } from "lucide-react-native";
+import { ArrHistoryList } from "@/components/common/arr-history-list";
 import { CachedDataBanner } from "@/components/common/cached-data-banner";
 import { FilterSortSheet } from "@/components/common/filter-sort-sheet";
 import { FilterTokenRow } from "@/components/common/filter-token-row";
@@ -16,6 +18,8 @@ import {
 import { usePullToRefresh } from "@/components/common/pull-to-refresh";
 import { ScreenWrapper, useScreenBottomPadding } from "@/components/common/screen-wrapper";
 import { WorkspaceServiceGuard } from "@/components/common/workspace-service-guard";
+import { ScryerQueueList } from "@/components/scryer/queue-list";
+import { QueueIssuesBanner } from "@/components/services/queue-issues-banner";
 import { ActionSheet, type ActionSheetAction } from "@/components/ui/action-sheet";
 import { Icon } from "@/components/ui/icon";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -28,10 +32,13 @@ import { useModalFlow } from "@/hooks/use-modal-flow";
 import {
   useScryerAutoSearch,
   useScryerFacets,
+  useScryerHistory,
   useScryerLibrary,
   useScryerMonitor,
 } from "@/hooks/use-scryer";
 import { useUiScale } from "@/hooks/use-ui-scale";
+import { normalizeScryerGlobalHistory } from "@/lib/arr-history";
+import { scryerArrQueueAdapter } from "@/lib/arr-queue-adapters/scryer";
 import { mediumHaptic } from "@/lib/haptics";
 import { choiceToken, filterTokens } from "@/lib/library-filter-tokens";
 import {
@@ -40,10 +47,23 @@ import {
   scryerFooter,
   scryerIsMissing,
   scryerPosterStatus,
+  scryerTitleHref,
   type ScryerItem,
 } from "@/lib/scryer-normalize";
-import { SCRYER_LIBRARY_LIMIT, type ScryerFacet } from "@/services/scryer-api";
+import {
+  SCRYER_HISTORY_LIMIT,
+  SCRYER_LIBRARY_LIMIT,
+  type ScryerFacet,
+} from "@/services/scryer-api";
 import { useSortStore, type ScryerSortKey } from "@/store/sort-store";
+
+type Tab = "library" | "queue" | "history";
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: "library", label: "Library" },
+  { value: "queue", label: "Queue" },
+  { value: "history", label: "History" },
+];
 
 const SORT_OPTIONS: { key: ScryerSortKey; label: string }[] = [
   { key: "added-desc", label: "Added: Newest First" },
@@ -64,7 +84,31 @@ export default function ScryerScreen() {
   );
 }
 
+function ScryerHistory() {
+  const query = useScryerHistory();
+  return (
+    <>
+      {(query.data?.length ?? 0) >= SCRYER_HISTORY_LIMIT ? (
+        <Text className="text-zinc-500 text-xs mb-2">
+          Showing the latest {SCRYER_HISTORY_LIMIT} events.
+        </Text>
+      ) : null}
+      {/* The rows bring their own margin; drop ScreenWrapper's. */}
+      <View className="flex-1 -mx-4">
+        <ArrHistoryList
+          query={query}
+          normalize={normalizeScryerGlobalHistory}
+          emptyMessage="Nothing has been grabbed or imported yet. Pull to refresh."
+        />
+      </View>
+    </>
+  );
+}
+
 function ScryerContent() {
+  const router = useRouter();
+  const { instanceId } = useInstanceTarget("scryer");
+  const [tab, setTab] = useState<Tab>("library");
   const [selected, setFacet] = useState<ScryerFacet>("MOVIE");
   const [monitorFilter, setMonitorFilter] = useState<MonitorFilter>("monitored");
   const [filterSortOpen, setFilterSortOpen] = useState(false);
@@ -75,9 +119,12 @@ function ScryerContent() {
   const theme = useAppTheme();
   const uiScale = useUiScale();
   const bottomPadding = useScreenBottomPadding();
-  const { instanceId } = useInstanceTarget("scryer");
+  // Only what is on screen: the whole library is one download.
   const { refreshing, onRefresh } = usePullToRefresh(
-    ["titles", "facets"].map((k) => ["scryer", instanceId, k]),
+    (tab === "library"
+      ? ["titles", "facets", "queue"]
+      : ["queue"]
+    ).map((k) => ["scryer", instanceId, k]),
   );
 
   const { data: viewable } = useScryerFacets();
@@ -87,7 +134,7 @@ function ScryerContent() {
     : (facets[0]?.value ?? selected);
   const noun = scryerFacetOptions().find((f) => f.value === facet)!.label.toLowerCase();
 
-  const { data, isLoading, error } = useScryerLibrary(facet);
+  const { data, isLoading, error } = useScryerLibrary(facet, tab === "library");
   const searchFilter = useLibrarySearchFilter(data?.items, search.applied);
   const monitor = useScryerMonitor();
   const autoSearch = useScryerAutoSearch();
@@ -115,6 +162,8 @@ function ScryerContent() {
     mediumHaptic();
     flow.open("actions", item);
   };
+  const openDetail = (item: ScryerItem) =>
+    router.push(scryerTitleHref(item.id, instanceId, facet));
 
   const tokens = filterTokens([
     choiceToken({
@@ -131,9 +180,26 @@ function ScryerContent() {
       <LibraryToolbar
         title="Scryer"
         serviceId="scryer"
-        view={{ mode: view.mode, onToggle: view.toggle }}
+        view={tab === "library" ? { mode: view.mode, onToggle: view.toggle } : undefined}
       />
       <CachedDataBanner serviceId="scryer" label="Scryer" />
+      <QueueIssuesBanner adapter={scryerArrQueueAdapter} className="mb-4" />
+      <SegmentedControl
+        options={TABS}
+        value={tab}
+        onChange={(next) => {
+          setTab(next);
+          search.reset();
+        }}
+        // It scrolls with four or more tabs; keep the column from squeezing it (#487).
+        className="mb-4 grow-0 shrink-0"
+      />
+    </>
+  );
+
+  const libraryHeader = (
+    <>
+      {header}
       <SegmentedControl
         options={facets}
         value={facet}
@@ -166,6 +232,41 @@ function ScryerContent() {
     </>
   );
 
+  const refreshControl = (
+    <RefreshControl
+      refreshing={refreshing}
+      onRefresh={onRefresh}
+      tintColor="#3b82f6"
+      colors={["#3b82f6"]}
+      progressBackgroundColor={theme.surface}
+    />
+  );
+  const contentContainerStyle = { paddingTop: 7 * uiScale, paddingBottom: bottomPadding };
+
+  if (tab !== "library") {
+    return (
+      <ScreenWrapper scrollable={false}>
+        {tab === "queue" ? (
+          <ScrollView
+            className="flex-1"
+            contentContainerStyle={contentContainerStyle}
+            refreshControl={refreshControl}
+            showsVerticalScrollIndicator={false}
+          >
+            {header}
+            <ScryerQueueList />
+          </ScrollView>
+        ) : (
+          // The history list is its own FlatList, so the header sits above it.
+          <View className="flex-1" style={{ paddingTop: contentContainerStyle.paddingTop }}>
+            {header}
+            <ScryerHistory />
+          </View>
+        )}
+      </ScreenWrapper>
+    );
+  }
+
   return (
     <ScreenWrapper scrollable={false}>
       <MonitoredLibraryGrid
@@ -186,7 +287,7 @@ function ScryerContent() {
         nounPlural={noun}
         renderFooter={scryerFooter}
         posterStatus={scryerPosterStatus}
-        onItemPress={openActions}
+        onItemPress={openDetail}
         onItemLongPress={openActions}
         mode={view.mode}
         renderRow={(item) => (
@@ -197,21 +298,13 @@ function ScryerContent() {
             title={item.title}
             footer={scryerFooter(item)}
             status={scryerPosterStatus(item)}
-            onPress={() => openActions(item)}
+            onPress={() => openDetail(item)}
             onLongPress={() => openActions(item)}
           />
         )}
-        ListHeaderComponent={header}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#3b82f6"
-            colors={["#3b82f6"]}
-            progressBackgroundColor={theme.surface}
-          />
-        }
-        contentContainerStyle={{ paddingTop: 7 * uiScale, paddingBottom: bottomPadding }}
+        ListHeaderComponent={libraryHeader}
+        refreshControl={refreshControl}
+        contentContainerStyle={contentContainerStyle}
       />
 
       <ActionSheet

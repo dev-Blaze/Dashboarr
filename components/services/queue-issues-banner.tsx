@@ -117,7 +117,7 @@ export function QueueIssuesBanner({
   // until the invalidated refetch lands. Without this the list reopens with the
   // row the user just handled still on it, and tapping it again fires a DELETE
   // for an id the service no longer has (404 → error toast).
-  const [removedIds, setRemovedIds] = useState<number[]>([]);
+  const [removedIds, setRemovedIds] = useState<ArrQueueItem["id"][]>([]);
 
   // Forget an id once the refetch confirms it's gone, so the set can't grow
   // unbounded across a long session.
@@ -248,15 +248,18 @@ export function QueueIssuesBanner({
     }
 
     removeMutation.mutate(
-      { queueId: item.id, mode },
+      { item, mode },
       {
         // Back to the list so several stuck grabs can be cleared in a row. The
         // just-handled item is hidden immediately; when it was the last one the
         // list is empty and there is nothing to return to.
         onSuccess: () => {
-          setRemovedIds((prev) =>
-            prev.includes(item.id) ? prev : [...prev, item.id],
-          );
+          // An async removal can still fail and must reappear, so keep the row.
+          if (!adapter.asyncRemoval) {
+            setRemovedIds((prev) =>
+              prev.includes(item.id) ? prev : [...prev, item.id],
+            );
+          }
           if (issues.some((i) => i.id !== item.id)) flow.open("issues");
         },
       },
@@ -336,7 +339,10 @@ export function QueueIssuesBanner({
         title={pending ? ACTION_COPY[pending.mode].title : ""}
         message={
           pending
-            ? `${ACTION_COPY[pending.mode].describe(adapter.displayName)}\n\n${pending.item.releaseTitle}`
+            ? `${
+                (pending.mode === "remove" && adapter.removeDescription) ||
+                ACTION_COPY[pending.mode].describe(adapter.displayName)
+              }\n\n${pending.item.releaseTitle}`
             : ""
         }
         icon={pending ? ACTION_COPY[pending.mode].icon : Trash2}
