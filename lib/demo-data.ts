@@ -10,6 +10,7 @@ import type {
   ScryerQueueRow,
   ScryerTitle,
   ScryerTitleDetail,
+  ScryerWantedItem,
 } from "@/services/scryer-api";
 
 // Local day, not toISOString()'s UTC day — date-only demo dates flow through
@@ -4481,6 +4482,24 @@ function demoScryerEpisodes(collectionId: string): ScryerEpisode[] {
   });
 }
 
+// [title id, season, episode]; a movie has neither.
+function demoScryerWanted(kind: string): ScryerWantedItem[] {
+  const rows: [string, number?, number?][] =
+    kind === "MISSING"
+      ? [["demo-movie-2"], ["demo-series-1", 2, 3], ["demo-series-1", 2, 4], ["demo-anime-1", 2, 2]]
+      : [["demo-movie-4"], ["demo-anime-2", 1, 1]];
+  const titles = Object.values(DEMO_SCRYER_TITLES).flat();
+  return rows.map(([titleId, season, episode]) => ({
+    id: `${kind}:${titleId}:${episode ?? 0}`,
+    titleId,
+    titleName: titles.find((t) => t.id === titleId)!.name,
+    seasonNumber: season ? String(season) : null,
+    episodeNumber: episode ? String(episode) : null,
+    title: { posterUrl: null },
+    episode: episode ? { title: `Chapter ${episode}` } : null,
+  }));
+}
+
 // Built per call, so the dates stay relative to today.
 function demoScryerCalendar(): ScryerCalendarRow[] {
   return [
@@ -5247,6 +5266,7 @@ export function getDemoResponse(
               titleId?: string;
               collectionId?: string;
               filter?: { titleIds?: string[] };
+              kind?: string;
             };
           })
         : { query: "" };
@@ -5316,6 +5336,10 @@ export function getDemoResponse(
         }
         case "ScryerWantedCount":
           return { data: { wantedItems: { totalCount: 4 } } };
+        case "ScryerWanted": {
+          const items = demoScryerWanted(request.variables?.kind ?? "MISSING");
+          return { data: { wantedItems: { totalCount: items.length, items } } };
+        }
         case "ScryerLookup":
           // The second one is in the movie library.
           return {

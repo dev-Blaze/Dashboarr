@@ -16,6 +16,7 @@ import { scryerArrQueueAdapter } from "@/lib/arr-queue-adapters/scryer";
 import { toScryerCalendar } from "@/lib/scryer-calendar";
 import {
   scryerIsMissing,
+  scryerWantedEpisode,
   toArrDiskSpace,
   toArrHealthIssues,
   toScryerLibrary,
@@ -39,6 +40,7 @@ import {
   getScryerStorage,
   getScryerTitle,
   getScryerTitles,
+  getScryerWanted,
   removeScryerDownload,
   searchScryer,
   setScryerDownloadPaused,
@@ -87,6 +89,14 @@ describe("Scryer demo data", () => {
     await expect(setScryerMonitored("collectionId", "s", true)).resolves.not.toThrow();
     await expect(setScryerMonitored("episodeId", "e", true)).resolves.not.toThrow();
     await expect(searchScryer({ episodeId: "e" })).resolves.toBe(1);
+  });
+
+  it("serves wanted rows of both kinds that can be searched", async () => {
+    const missing = await getScryerWanted("MISSING");
+    expect(missing.totalCount).toBe(missing.items.length);
+    expect(missing.items.map(scryerWantedEpisode)).toContain("S02E03 · Chapter 3");
+    await expect(getScryerWanted("CUTOFF_UPGRADE")).resolves.toMatchObject({ totalCount: 2 });
+    await expect(searchScryer({ wantedItemId: missing.items[0].id })).resolves.toBe(1);
   });
 
   it("serves a calendar of episodes and movies from today on", async () => {

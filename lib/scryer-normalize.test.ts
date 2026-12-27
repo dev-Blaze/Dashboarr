@@ -11,6 +11,7 @@ import {
   scryerPosterStatus,
   scryerRatings,
   scryerStatusBadge,
+  scryerWantedEpisode,
   seasonNumberOf,
   sortNumerically,
   toScryerItem,
@@ -23,6 +24,7 @@ import type {
   ScryerMetadata,
   ScryerTitle,
   ScryerTitleDetail,
+  ScryerWantedItem,
 } from "@/services/scryer-api";
 
 const season = (over: Partial<ScryerCollection> = {}): ScryerCollection => ({
@@ -125,6 +127,18 @@ const title = (over: Partial<ScryerTitle> = {}) =>
 
 const series = (onDisk: number, expected: number, monitored = true) =>
   title({ monitored, contentStatus: "Continuing", episodesOnDisk: onDisk, episodesExpected: expected });
+
+describe("scryerWantedEpisode", () => {
+  const row = (seasonNumber: string | null, episodeNumber: string | null, title: string | null) =>
+    scryerWantedEpisode({ seasonNumber, episodeNumber, episode: { title } } as ScryerWantedItem);
+
+  it("codes an episode and names a movie", () => {
+    expect(row("1", "6", "Session #10")).toBe("S01E06 · Session #10");
+    expect(row("0", "2", null)).toBe("S00E02");
+    expect(row("1", "SP1", null)).toBe("SP1");
+    expect(row(null, null, null)).toBe("Movie");
+  });
+});
 
 describe("toScryerItem", () => {
   it("projects into the library grid shape", () => {

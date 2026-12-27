@@ -15,6 +15,12 @@ name: Scryer
 - assertVisible: "Unmonitor"
 - tapOn:
     point: "50%,10%"
+- tapOn: "Wanted"
+- assertVisible: ".*S02E03.*"
+- tapOn: "Upgrades"
+- assertVisible: ".*S01E01.*"
+- tapOn: "Library"
+- tapOn: "Series"
 # Detail: episodes load when a season is expanded.
 - tapOn: ".*Lantern County.*"
 - scrollUntilVisible:

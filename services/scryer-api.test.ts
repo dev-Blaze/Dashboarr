@@ -27,6 +27,7 @@ import {
   getScryerStorage,
   getScryerTitle,
   getScryerTitles,
+  getScryerWanted,
   getScryerWantedCount,
   removeScryerDownload,
   searchScryer,
@@ -222,6 +223,23 @@ describe("scryer-api", () => {
     expect(sent().query).toContain("wantedItems(wantedKind: MISSING, limit: 0)");
   });
 
+  it("reads one page of a wanted kind", async () => {
+    mockRequest.mockResolvedValue({ data: { wantedItems: { totalCount: 0, items: [] } } });
+    await expect(getScryerWanted("CUTOFF_UPGRADE", "i1")).resolves.toEqual({ totalCount: 0, items: [] });
+    expect(sent().variables).toEqual({ kind: "CUTOFF_UPGRADE", limit: 500 });
+  });
+
+  it("refuses the wanted list rather than showing it empty", async () => {
+    mockRequest.mockResolvedValue({ errors: [{ extensions: { code: "UNAUTHORIZED" } }] });
+    await expect(getScryerWanted("MISSING")).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("searches a wanted row by its own id", async () => {
+    mockRequest.mockResolvedValue({ data: { triggerAcquisitionSearch: { id: "j", total: 1 } } });
+    await searchScryer({ wantedItemId: "title:t1" });
+    expect(sent().variables).toEqual({ input: { wantedItemId: "title:t1" } });
+  });
+
   it("asks for a date range without the 0.24-only filter", async () => {
     mockRequest.mockResolvedValue({ data: { calendarEpisodes: [] } });
     await expect(getScryerCalendar("2026-12-01", "2026-12-31", "i1")).resolves.toEqual([]);
@@ -320,6 +338,7 @@ describe("scryer-api", () => {
       getScryerCalendar("a", "b").catch(() => {}),
       getScryerQueue(),
       getScryerWantedCount().catch(() => {}),
+      getScryerWanted("MISSING").catch(() => {}),
       getScryerEpisodes("c1").catch(() => {}),
       getScryerHealth(),
       getScryerStorage(),

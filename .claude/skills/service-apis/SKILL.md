@@ -48,6 +48,7 @@ Notes:
   - **`storageRoots` is one row per library root,** not per disk.
   - **Never send `calendarEpisodes(filter:)`**: 0.23 lacks it. `airDate` has no time.
   - **`wantedItems(wantedKind: MISSING)` is expensive to poll,** even with `limit: 0`: the server rebuilds the list from the whole library once a minute. The queue widget asks every 5 minutes.
+  - **Search a wanted row by `wantedItemId`,** not by title, which can search a whole series.
   - **Automatic search needs `intent: AUTOMATIC`**, or a title that already has a file resolves to no targets.
   - **Image URLs are public and root-relative**, including any base path. Never append the key.
   - **API keys are refused on the WebSocket**, so there are no subscriptions.

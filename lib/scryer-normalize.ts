@@ -18,6 +18,7 @@ import type {
   ScryerTitle,
   ScryerTitleDetail,
   ScryerTitles,
+  ScryerWantedItem,
 } from "@/services/scryer-api";
 import type { ArrHealthIssue } from "@/services/arr-health";
 import type { ScryerSortKey } from "@/store/sort-store";
@@ -195,6 +196,12 @@ export function seasonNumberOf(c: ScryerCollection): number | null {
   return c.collectionType === "SEASON" && /^\d+$/.test(c.collectionIndex)
     ? Number(c.collectionIndex)
     : null;
+}
+
+/** "S01E06 · Session #10" for a wanted episode, "Movie" for a movie or a series' own film. */
+export function scryerWantedEpisode(i: ScryerWantedItem): string {
+  const code = scryerEpisodeCode(i.seasonNumber, i.episodeNumber);
+  return [code, i.episode?.title].filter(Boolean).join(" · ") || "Movie";
 }
 
 /** Availability of one episode in words. `today` is a local YYYY-MM-DD. */

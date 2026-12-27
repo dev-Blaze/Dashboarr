@@ -19,6 +19,7 @@ import { usePullToRefresh } from "@/components/common/pull-to-refresh";
 import { ScreenWrapper, useScreenBottomPadding } from "@/components/common/screen-wrapper";
 import { WorkspaceServiceGuard } from "@/components/common/workspace-service-guard";
 import { ScryerQueueList } from "@/components/scryer/queue-list";
+import { ScryerWantedList } from "@/components/scryer/wanted-list";
 import { HealthIssuesBanner } from "@/components/services/health-issues-banner";
 import { QueueIssuesBanner } from "@/components/services/queue-issues-banner";
 import { ActionSheet, type ActionSheetAction } from "@/components/ui/action-sheet";
@@ -59,11 +60,12 @@ import {
 } from "@/services/scryer-api";
 import { useSortStore, type ScryerSortKey } from "@/store/sort-store";
 
-type Tab = "library" | "queue" | "history";
+type Tab = "library" | "queue" | "wanted" | "history";
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "library", label: "Library" },
   { value: "queue", label: "Queue" },
+  { value: "wanted", label: "Wanted" },
   { value: "history", label: "History" },
 ];
 
@@ -125,7 +127,7 @@ function ScryerContent() {
   const { refreshing, onRefresh } = usePullToRefresh(
     (tab === "library"
       ? ["titles", "facets", "queue", "health"]
-      : ["queue", "health"]
+      : ["queue", "wanted", "health"]
     ).map((k) => ["scryer", instanceId, k]),
   );
 
@@ -267,6 +269,8 @@ function ScryerContent() {
             {header}
             <ScryerQueueList />
           </ScrollView>
+        ) : tab === "wanted" ? (
+          <ScryerWantedList {...{ header, refreshControl, contentContainerStyle }} />
         ) : (
           // The history list is its own FlatList, so the header sits above it.
           <View className="flex-1" style={{ paddingTop: contentContainerStyle.paddingTop }}>

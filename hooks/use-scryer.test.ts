@@ -28,6 +28,7 @@ import {
   useScryerQueue,
   useScryerReleases,
   useScryerTitle,
+  useScryerWanted,
 } from "./use-scryer";
 
 let mockClient: QueryClient;
@@ -59,6 +60,7 @@ it("asks nothing while its screen is hidden", () => {
     useScryerLookup("dune", "MOVIE"),
     useScryerFind("dune"),
     useScryerReleases({ titleId: "t1" }),
+    useScryerWanted("MISSING"),
   ];
   expect(hooks.map((hook) => options(hook).enabled)).toEqual(hooks.map(() => false));
 });
@@ -118,10 +120,10 @@ it("never searches with a blank or one-letter query", () => {
   ]);
 });
 
-it("reloads the calendar after a title action", async () => {
+it("reloads Wanted and the calendar after a title action", async () => {
   const invalidate = jest.spyOn(mockClient, "invalidateQueries");
   const vars = { facet: "MOVIE", titleId: "t1", monitored: false };
-  const lists = ["calendar"].map((list) => ({ queryKey: ["scryer", "i1", list] }));
+  const lists = ["wanted", "calendar"].map((list) => ({ queryKey: ["scryer", "i1", list] }));
 
   for (const run of [
     () => options(useScryerMonitor()).onSuccess(undefined, vars),

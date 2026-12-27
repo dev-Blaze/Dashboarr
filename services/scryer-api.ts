@@ -162,6 +162,26 @@ export interface ScryerStorageRoot {
   totalBytes: number | null;
 }
 
+/** Both kinds exist on 0.23; the others are 0.24 only. */
+export type ScryerWantedKind = "MISSING" | "CUTOFF_UPGRADE";
+
+/** A movie or one episode still to be downloaded or upgraded. */
+export interface ScryerWantedItem {
+  // A state row or a scope key such as "episode:<id>": both can be searched.
+  id: string;
+  titleId: string;
+  titleName: string | null;
+  seasonNumber: string | null;
+  episodeNumber: string | null;
+  title: { posterUrl: string | null } | null;
+  episode: { title: string | null } | null;
+}
+
+export interface ScryerWanted {
+  totalCount: number;
+  items: ScryerWantedItem[];
+}
+
 export type ScryerDownloadRef = Pick<ScryerQueueRow, "clientId" | "clientType" | "downloadClientItemId">;
 
 export interface ScryerExternalId {
@@ -284,6 +304,7 @@ export interface ScryerDeletePreview {
 // The server's maximum page. Its default is 300 and it truncates silently.
 export const SCRYER_LIBRARY_LIMIT = 10000;
 export const SCRYER_HISTORY_LIMIT = 200;
+export const SCRYER_WANTED_LIMIT = 500;
 
 const FACETS_QUERY = `query ScryerFacets {
   instanceFeatures { viewableFacets }
@@ -384,6 +405,17 @@ const QUEUE_QUERY = `query ScryerQueue($imports: Boolean!) {
 
 const WANTED_COUNT_QUERY = `query ScryerWantedCount {
   wantedItems(wantedKind: MISSING, limit: 0) { totalCount }
+}`;
+
+const WANTED_QUERY = `query ScryerWanted($kind: WantedKindValue!, $limit: Int!) {
+  wantedItems(wantedKind: $kind, limit: $limit, offset: 0) {
+    totalCount
+    items {
+      id titleId titleName seasonNumber episodeNumber
+      title { posterUrl }
+      episode { title }
+    }
+  }
 }`;
 
 const PAUSE_MUTATION = `mutation ScryerPause($input: PauseDownloadInput!) {
@@ -531,7 +563,8 @@ export function setScryerMonitored(
 
 export type ScryerSearchTarget =
   | { titleId: string; seasonNumber?: number }
-  | { episodeId: string };
+  | { episodeId: string }
+  | { wantedItemId: string };
 
 /** Returns how many targets the server queued; 0 means nothing to search for. */
 export async function searchScryer(
@@ -542,10 +575,13 @@ export async function searchScryer(
     AUTO_SEARCH_MUTATION,
     // AUTOMATIC covers missing content and permitted upgrades; without it a
     // title that already has a file silently resolves to no targets. It cannot
-    // name one episode, which is searched by its scope key.
+    // name one episode, which is searched by its scope key. A wanted row is
+    // searched by its own id: by title it could search a whole series.
     "episodeId" in target
       ? { wantedItemId: `episode:${target.episodeId}` }
-      : { ...target, intent: "AUTOMATIC" },
+      : "wantedItemId" in target
+        ? target
+        : { ...target, intent: "AUTOMATIC" },
     instanceId,
     30000,
   );
@@ -595,8 +631,14 @@ export function getScryerImageUrl(
 
 /** Missing movies and episodes. Its own request: the queue needs no such right. */
 export async function getScryerWantedCount(instanceId?: string): Promise<number> {
-  const wanted = await readRoot<{ totalCount: number }>(WANTED_COUNT_QUERY, undefined, instanceId);
+  const wanted = await readRoot<ScryerWanted>(WANTED_COUNT_QUERY, undefined, instanceId);
   return wanted.totalCount;
+}
+
+/** Unlike most reads, refused (not empty) without rights to manage a library. */
+export function getScryerWanted(kind: ScryerWantedKind, instanceId?: string) {
+  const variables = { kind, limit: SCRYER_WANTED_LIMIT };
+  return readRoot<ScryerWanted>(WANTED_QUERY, variables, instanceId, { timeout: 30000 });
 }
 
 export function setScryerDownloadPaused(

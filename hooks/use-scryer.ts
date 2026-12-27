@@ -24,6 +24,7 @@ import {
   getScryerQueue,
   getScryerTitle,
   getScryerTitles,
+  getScryerWanted,
   isStaleDeletePreview,
   searchScryer,
   setScryerDownloadPaused,
@@ -38,6 +39,7 @@ import {
   type ScryerTitle,
   type ScryerTitleDetail,
   type ScryerTitles,
+  type ScryerWantedKind,
 } from "@/services/scryer-api";
 
 // The whole facet is one request and nothing polls: reload on pull-to-refresh.
@@ -72,9 +74,9 @@ function patchTitleRow(
   query.setState({ data: { ...data, items } });
 }
 
-// The title screen opens over these.
+// The title screen opens over these, and Wanted does not poll.
 function refreshTitleLists(queryClient: QueryClient, instanceId: string | null) {
-  for (const list of ["find", "calendar"]) {
+  for (const list of ["find", "wanted", "calendar"]) {
     queryClient.invalidateQueries({ queryKey: ["scryer", instanceId, list] });
   }
 }
@@ -368,6 +370,17 @@ export function useScryerDelete(instanceId?: string) {
     onError: (err) => {
       if (!isStaleDeletePreview(err)) toastError("Failed to delete title", err);
     },
+  });
+}
+
+/** Mount only while the list is on screen. */
+export function useScryerWanted(kind: ScryerWantedKind) {
+  const { instanceId: id, enabled } = useScryerTarget();
+  return useQuery({
+    queryKey: ["scryer", id, "wanted", kind],
+    queryFn: () => getScryerWanted(kind, id ?? undefined),
+    enabled: enabled && !!id,
+    staleTime: 60_000,
   });
 }
 
